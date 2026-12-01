@@ -1,153 +1,81 @@
-# Districarnes
+# Districarnes IMO
 
-Sistema local de inventario y punto de venta desarrollado con HTML, CSS, JavaScript, Node.js, Express y MySQL.
+Sitio web responsive para explorar el catálogo público de Districarnes IMO. El proyecto activo usa React + Vite, FastAPI y MySQL.
 
 ## Estructura
 
-```text
-Districarnes/
-├── BACKEND/
-│   ├── database/schema.sql
-│   ├── src/
-│   │   ├── config/          conexión a MySQL
-│   │   ├── controllers/     validación y respuestas HTTP
-│   │   ├── middleware/      sesión y manejo de errores
-│   │   ├── models/          consultas y transacciones SQL
-│   │   ├── routes/          endpoints utilizados por el frontend
-│   │   ├── services/        sesiones y conversión de medidas
-│   │   ├── app.js           configuración de Express
-│   │   └── server.js        inicio del servidor
-│   ├── .env
-│   └── package.json
-└── FRONTEND/
-    ├── css/styles.css
-    ├── images/
-    ├── js/
-    │   ├── api.js
-    │   ├── login.js
-    │   ├── app.js
-    │   ├── dashboard.js
-    │   ├── inventory.js
-    │   ├── sales.js
-    │   ├── administrators.js
-    │   └── ui.js
-    ├── index.html           inicio de sesión
-    └── app.html             panel privado
+- `FRONTEND/`: sitio web responsive construido con React + Vite; dependencias administradas con pnpm.
+- `BACKEND/`: API FastAPI, dependencias Python administradas con uv.
+- `database/districarnes.sql`: script completo de creación y carga de la base MySQL `districarnes`.
+- `compose.yaml`: servicios `frontend`, `backend` y `database`.
+- `FRONTEND/Dockerfile`: contenedor Node.js para el servidor de desarrollo Vite.
+- `docs/`: manuales y documentos del POS anterior.
+
+## Desarrollo local
+
+### API
+
+Desde PowerShell, en la raíz del proyecto:
+
+```powershell
+Set-Location BACKEND
+uv sync --locked
+if (-not (Test-Path .env)) { Copy-Item .env.example .env }
+uv run --env-file .env uvicorn app.main:app --reload
 ```
 
-## Arquitectura MVC
+La API estará en `http://localhost:8000`; salud: `/health`; documentación: `/docs`. Para desarrollo local, `.env` debe apuntar a una instancia MySQL que ya tenga el esquema de `database/districarnes.sql`.
 
-- **Vista:** `FRONTEND` contiene solamente presentación e interacción del navegador.
-- **Controladores:** reciben datos HTTP, los validan y coordinan cada operación.
-- **Modelos:** son los únicos módulos que ejecutan consultas o transacciones MySQL.
-- **Rutas:** exponen solamente operaciones que la interfaz utiliza.
-- **Middleware:** valida la sesión y devuelve errores HTTP uniformes.
-- **Servicios:** administran las sesiones y convierten gramos, kilogramos o libras a la unidad base del producto.
+### Sitio web
 
-Ejemplo de una consulta de inventario:
+Desde la raíz, instala las dependencias y arranca Vite:
 
-```text
-inventory.js
-  → GET /api/productos
-    → productRoutes.js
-      → productController.js
-        → productModel.js
-          → MySQL
+```powershell
+if (-not (Test-Path FRONTEND\.env)) { Copy-Item FRONTEND\.env.example FRONTEND\.env }
+Set-Location FRONTEND
+corepack enable
+pnpm install --frozen-lockfile
+pnpm dev
 ```
 
-## Rutas utilizadas
+Abre `http://localhost:5173`. Es una página web que se adapta a pantallas pequeñas mediante CSS responsive; no hay una aplicación móvil nativa.
 
-| Método | Ruta | Uso en la interfaz |
-|---|---|---|
-| POST | `/api/login` | Iniciar sesión |
-| POST | `/api/logout` | Cerrar sesión |
-| GET | `/api/categorias` | Cargar filtros y formularios |
-| GET | `/api/productos` | Inventario, tablero y catálogo |
-| POST | `/api/productos` | Crear un producto |
-| PUT | `/api/productos/:id` | Editar un producto |
-| DELETE | `/api/productos/:id` | Eliminar un producto |
-| GET | `/api/ventas` | Tablero e historial |
-| GET | `/api/ventas/resumen-categorias` | Ventas diarias por categoría |
-| GET | `/api/ventas/:id` | Mostrar un recibo |
-| POST | `/api/ventas` | Registrar una venta |
-| GET | `/api/administradores` | Listar administradores |
-| POST | `/api/administradores` | Crear un administrador |
-| PATCH | `/api/administradores/:id/estado` | Activar o desactivar una cuenta |
+## Docker Compose
 
-## Base de datos
+Docker Desktop debe estar iniciado. Desde la raíz:
 
-`BACKEND/database/schema.sql` crea solamente los objetos usados por el sistema:
+```powershell
+Copy-Item compose.env.example .env
+# Edita .env y reemplaza las dos contraseñas de ejemplo.
+docker compose config
+docker compose up --build -d
+docker compose ps
+```
 
-- administradores y control de acceso;
-- categorías y productos;
-- ventas y detalle de venta;
-- movimientos de pago creados por cada venta;
-- auditoría de productos;
-- triggers de validación, auditoría y descuento de stock;
-- 265 productos de demostración distribuidos entre res, cerdo, pollo, pescado y vísceras.
+Cuando los servicios estén saludables:
 
-El proyecto conserva un único script definitivo: `BACKEND/database/schema.sql`. Este crea la base completa con categorías, productos, ventas por peso, administradores, auditoría y triggers. Al ejecutarlo reconstruye `districarnes`, por lo que debe usarse para una instalación nueva o cuando no sea necesario conservar ventas anteriores.
+- Frontend web: `http://localhost:5173`
+- API: `http://localhost:8000`; documentación: `http://localhost:8000/docs`
+- MySQL para MySQL Workbench: `127.0.0.1:3307`
 
-### Venta por peso
+El servicio `frontend` ejecuta Vite dentro de Node.js y monta `FRONTEND/` para reflejar los cambios mientras desarrollas; no usa Nginx. Usa Docker Compose o `pnpm dev` en tu equipo, pero no ambos al mismo tiempo porque comparten el puerto `5173`. No expongas estos servicios directamente a Internet.
 
-Cada producto tiene una unidad base: `kg`, `lb` o `unidad`. El precio y el inventario se guardan en esa unidad, mientras que en Nueva venta el usuario puede digitar gramos, kilogramos o libras. El backend convierte la cantidad a la unidad base antes de calcular el subtotal y descontar el inventario.
+## Modelo de datos
 
-Ejemplo: si un producto cuesta `$38.000` por kilogramo, una compra de `400 g` equivale a `0,400 kg`; el subtotal es `$15.200` y el inventario disminuye `0,400 kg`. Los productos marcados como `unidad` solo aceptan cantidades enteras.
+El esquema vincula las cuentas administradoras a una tienda, que tiene ubicación y horarios propios. El catálogo conserva categorías compartidas, pero cada producto pertenece a una tienda. Los clientes consultan sin cuenta; el pedido puede guardar nombre y teléfono para coordinar el retiro, su estado de preparación, los productos y precios solicitados, las notificaciones al negocio y el pago que se registra al recoger (no se procesa pago en línea).
 
-### Cómo se conecta realmente
+La base conserva las tablas y los 261 productos de ejemplo existentes, y agrega las tablas para tiendas, horarios, pedidos y su detalle, pagos, notificaciones, historial del pedido, movimientos de inventario, auditoría y recuperación de contraseña. El catálogo público de la API ya filtra productos por tienda; las rutas para registrar tiendas, crear pedidos y emitir notificaciones se implementarán en la siguiente etapa.
 
-MySQL Workbench es únicamente una aplicación visual para administrar MySQL. No necesita permanecer abierto. Los datos viven en **MySQL Server**, que se ejecuta como servicio de Windows. El backend Node.js usa `mysql2` y los valores de `.env` para conectarse directamente a ese servidor.
+`database/districarnes.sql` crea la base, selecciona `districarnes`, elimina y reconstruye sus tablas, y carga los datos de ejemplo. Es destructivo si lo ejecutas manualmente: Compose lo ejecuta automáticamente solo al inicializar un volumen MySQL vacío. `docker compose down` conserva la base; `docker compose down -v` elimina el volumen y sus datos.
 
-Al ejecutar `npm start`, el backend prueba primero la conexión. Solo abre `http://localhost:3000` si MySQL responde y muestra en la terminal el nombre exacto de la base conectada. Si la contraseña, el puerto o el servicio son incorrectos, el servidor se detiene con un mensaje explicativo.
+## Validación
 
-## Instalación
+```powershell
+Set-Location BACKEND
+uv run --locked python -m unittest discover -s tests
 
-1. Ejecuta `BACKEND/database/schema.sql` completo en MySQL Workbench.
-2. Configura `BACKEND/.env` con los datos de tu MySQL:
+Set-Location ..\FRONTEND
+pnpm build
+```
 
-   ```env
-   PORT=3000
-   DB_HOST=localhost
-   DB_PORT=3306
-   DB_USER=root
-   DB_PASSWORD=tu_clave_local
-   DB_NAME=districarnes
-   ```
-
-3. Abre una terminal dentro de `BACKEND`.
-4. Ejecuta `npm install`.
-5. Ejecuta `npm start`.
-6. Abre `http://localhost:3000`.
-
-La terminal debe mostrar primero `MySQL conectado: base districarnes` y después `Servidor disponible`. Si no aparece, verifica en Servicios de Windows que MySQL esté iniciado y revisa `DB_USER`, `DB_PASSWORD` y `DB_PORT`.
-
-El script SQL crea una cuenta inicial para la demostración académica. Sus credenciales se encuentran en la sección de administradores de `schema.sql`. Los campos del formulario de acceso permanecen vacíos y el navegador no deja ningún correo precargado.
-
-## Archivos de configuración
-
-- `.env` contiene datos privados del equipo local y está ignorado por Git.
-- `package.json` declara las dependencias y comandos del backend.
-- `package-lock.json` fija las versiones instaladas.
-- `node_modules` se genera con `npm install` y no debe incluirse en la entrega.
-
-Antes de compartir el proyecto, borra el valor de `DB_PASSWORD` en `BACKEND/.env`. Cada computador debe escribir su propia contraseña local de MySQL.
-
-## Funciones disponibles
-
-- Inicio de sesión sin credenciales precargadas, con confirmación y botones de ojo para ver u ocultar cada contraseña.
-- Panel modular: inicio, inventario, nueva venta, historial y administradores.
-- Los cuatro indicadores del inicio funcionan como accesos a inventario, existencias bajas e historial.
-- Inventario separado mediante pestañas por categoría.
-- Resumen lateral de ventas del día para la categoría seleccionada en Inventario.
-- Categoría Vísceras con 53 productos.
-- Búsqueda y filtros de productos.
-- Historial consultable por cualquier fecha y categoría, con total diario y subtotales coherentes con el filtro.
-- Reporte diario imprimible con fecha, categoría, cantidad de ventas y total vendido.
-- Filtro por categoría dentro del detalle de cada recibo.
-- Creación, edición y eliminación de productos.
-- Catálogo paginado y carrito con cantidades en gramos, kilogramos, libras o unidades.
-- Cliente, método de pago, efectivo recibido y cambio.
-- Registro transaccional de ventas y descuento automático de stock.
-- Historial, detalle e impresión de recibos.
-- Creación, activación y desactivación de administradores.
-"# Districarnes-v1"  
+Los manuales de `docs/manual_visual/` describen el POS anterior; la aplicación activa está en `FRONTEND/`.

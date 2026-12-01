@@ -1,0 +1,8 @@
+**
+!FRONTEND/
+!FRONTEND/**
+FRONTEND/node_modules/
+FRONTEND/dist/
+FRONTEND/web-build/
+FRONTEND/.env
+FRONTEND/.env.*

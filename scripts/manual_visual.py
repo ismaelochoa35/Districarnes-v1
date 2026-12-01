@@ -1,5 +1,10 @@
 from pathlib import Path
 import re, json, html
+
+ROOT=Path(__file__).resolve().parents[1]
+if not (ROOT/'BACKEND'/'src'/'server.js').is_file():
+    raise SystemExit('Este generador corresponde al POS Node/Express retirado; los manuales ya generados se conservan en docs/manual_visual/.')
+
 from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Image, PageBreak, KeepTogether, Preformatted
 from reportlab.lib.styles import ParagraphStyle
 from reportlab.lib import colors
@@ -8,8 +13,7 @@ from reportlab.pdfbase.ttfonts import TTFont
 from reportlab.lib.enums import TA_LEFT
 from reportlab.graphics.shapes import Drawing, Rect, String, Line, Polygon
 
-ROOT=Path(__file__).resolve().parents[1]
-OUT=ROOT/'output'/'manual_visual'
+OUT=ROOT/'docs'/'manual_visual'
 OUT.mkdir(parents=True,exist_ok=True)
 CAP=OUT/'capturas'; CAP.mkdir(exist_ok=True)
 MD=ROOT/'ARQUITECTURA_ARCHIVO_POR_ARCHIVO.md'
@@ -36,7 +40,7 @@ for name in ['api.js','ui.js','login.js','app.js','dashboard.js','inventory.js',
     cap('FRONTEND/js/'+name,1,19)
 cap('FRONTEND/css/styles.css',1,20)
 cap('BACKEND/database/schema.sql',32,17,note='Modelo de datos: precio y stock se interpretan usando unidad_medida; categoria_id relaciona el producto con categorías.')
-cap('build_integracion_tests.mjs',32,18,note='Este código construye un libro de pruebas. No ejecuta una venta: los resultados del plan deben verificarse por separado.')
+cap('scripts/build_integracion_tests.mjs',32,18,note='Este código construye un libro de pruebas. No ejecuta una venta: los resultados del plan deben verificarse por separado.')
 cap('FRONTEND/js/inventory.js',122,19,label='Guardar producto: el evento conecta la vista con la API',note='product-id decide POST o PUT. productPayload recoge los campos. apiRequest transmite el objeto al controlador por HTTP.')
 cap('FRONTEND/js/sales.js',347,22,label='Registrar venta: JSON enviado por la vista',note='El navegador envía producto, cantidad y unidad. El servidor consulta el precio real; no acepta el precio del carrito como autoridad.')
 cap('BACKEND/src/models/saleModel.js',120,26,label='Venta: escritura y confirmación de la transacción',note='Los INSERT de detalle activan los triggers. commit confirma; rollback revierte ante error; release libera la conexión.')

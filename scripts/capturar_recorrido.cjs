@@ -1,6 +1,6 @@
 const fs=require('fs'),path=require('path');
 const {chromium}=require('playwright');
-const root=path.resolve(__dirname,'..'),out=path.join(root,'output/manual_visual/recorrido');fs.mkdirSync(out,{recursive:true});
+const root=path.resolve(__dirname,'..'),out=path.join(root,'docs/manual_visual/recorrido');fs.mkdirSync(out,{recursive:true});
 const categories=[{id:1,nombre:'Res'},{id:2,nombre:'Cerdo'},{id:3,nombre:'Pollo'},{id:4,nombre:'Pescado'},{id:5,nombre:'Vísceras'}];
 const products=[{id:1,nombre:'Punta de Anca',tipo_corte:'Filete',categoria_id:1,categoria:'Res',precio:38000,stock:15,unidad_medida:'kg',activo:1},{id:2,nombre:'Lomo Fino',tipo_corte:'Medallón',categoria_id:1,categoria:'Res',precio:45000,stock:8,unidad_medida:'kg',activo:1},{id:3,nombre:'Costilla de Cerdo',tipo_corte:'Costilla',categoria_id:2,categoria:'Cerdo',precio:35000,stock:20,unidad_medida:'kg',activo:1}];
 const sale={id:1,fecha:'2026-09-06T10:30:00',total:15200,estado:'completada',cliente:'Cliente de ejemplo',metodo_pago:'efectivo',monto_recibido:20000,cambio:4800,atendido_por:'Administrador de ejemplo',items:1,total_filtrado:15200};

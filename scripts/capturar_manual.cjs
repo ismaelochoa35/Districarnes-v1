@@ -2,7 +2,7 @@ const fs=require('fs');
 const path=require('path');
 const {chromium}=require('playwright');
 const root=path.resolve(__dirname,'..');
-const out=path.join(root,'output','manual_visual');
+const out=path.join(root,'docs','manual_visual');
 const specs=JSON.parse(fs.readFileSync(path.join(out,'capturas.json'),'utf8'));
 const esc=s=>s.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;');
 (async()=>{
