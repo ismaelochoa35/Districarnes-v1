@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useRef } from 'react';
 import { createOpenStreetMapHtml } from '../../utils/openStreetMapHtml.js';
 
-export default function LocationMap({ center, showMarker, onLocationSelected }) {
+export default function LocationMap({ center, showMarker, onLocationSelected, stores = [], radius = 1500 }) {
   const iframeRef = useRef(null);
   const html = useMemo(
-    () => createOpenStreetMapHtml(center, showMarker),
-    [center.latitude, center.longitude, showMarker]
+    () => createOpenStreetMapHtml(center, showMarker, stores, radius),
+    [center.latitude, center.longitude, showMarker, stores, radius]
   );
 
   useEffect(() => {

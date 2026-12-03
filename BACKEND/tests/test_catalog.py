@@ -25,7 +25,24 @@ class FakeCursor:
 
     def fetchall(self):
         if "FROM tiendas" in self.query:
-            return [{"slug": "districarnes-imo", "name": "Districarnes IMO"}]
+            return [{
+                "slug": "districarnes-imo",
+                "name": "Districarnes IMO",
+                "description": "Carnicería local",
+                "address": "Calle 1",
+                "locality": "Usaquén",
+                "city": "Bogotá",
+                "region": "Cundinamarca",
+                "latitude": None,
+                "longitude": None,
+                "logo_url": None,
+                "created_at": None,
+                "categories": "Res|Cerdo",
+                "weekday": 1,
+                "opens_at": "08:00",
+                "closes_at": "18:00",
+                "closed": 0,
+            }]
         if "FROM categorias c" in self.query:
             return [{"id": 1, "name": "Res"}]
         return [
@@ -64,14 +81,49 @@ class CatalogRouteTests(unittest.TestCase):
             "app.api.routes.catalog.get_connection",
             return_value=connection,
         ):
-            result = list_stores()
+            result = list_stores(q=None, category=None)
 
         self.assertEqual(
             result,
-            [{"slug": "districarnes-imo", "name": "Districarnes IMO"}],
+            [{
+                "slug": "districarnes-imo",
+                "name": "Districarnes IMO",
+                "description": "Carnicería local",
+                "address": "Calle 1",
+                "locality": "Usaquén",
+                "city": "Bogotá",
+                "region": "Cundinamarca",
+                "latitude": None,
+                "longitude": None,
+                "logo_url": None,
+                "created_at": None,
+                "categories": ["Res", "Cerdo"],
+                "hours": [{
+                    "weekday": 1,
+                    "opens_at": "08:00",
+                    "closes_at": "18:00",
+                    "closed": False,
+                }],
+            }],
         )
-        self.assertIn("estado = 'activa'", connection.fake_cursor.queries[0][0])
+        query, parameters = connection.fake_cursor.queries[0]
+        self.assertIn("t.estado = 'activa'", query)
+        self.assertIn("t.localidad", query)
+        self.assertEqual(parameters, (None, None, None, None, None))
         self.assertTrue(connection.closed)
+
+    def test_public_directory_searches_store_and_product_details_by_category(self):
+        connection = FakeConnection()
+        with patch(
+            "app.api.routes.catalog.get_connection",
+            return_value=connection,
+        ):
+            list_stores(q="  pollo  ", category=" Pollo ")
+
+        self.assertEqual(
+            connection.fake_cursor.queries[0][1],
+            ("pollo", "%pollo%", "%pollo%", "Pollo", "Pollo"),
+        )
 
     def test_unknown_store_returns_not_found(self):
         connection = FakeConnection(store_exists=False)
@@ -107,7 +159,7 @@ class CatalogRouteTests(unittest.TestCase):
             side_effect=RuntimeError("database unavailable"),
         ):
             with self.assertRaises(HTTPException) as error:
-                list_stores()
+                list_stores(q=None, category=None)
 
         self.assertEqual(error.exception.status_code, 503)
 

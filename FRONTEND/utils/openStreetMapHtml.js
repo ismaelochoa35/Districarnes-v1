@@ -1,7 +1,46 @@
-export function createOpenStreetMapHtml(center, showMarker) {
+export function createOpenStreetMapHtml(center, showMarker, stores = [], radius = 1500) {
   const initialCoordinates = JSON.stringify([center.latitude, center.longitude]);
+  const storeMarkers = JSON.stringify(stores.filter(store => {
+    if (
+      store.latitude === null
+      || store.latitude === undefined
+      || store.longitude === null
+      || store.longitude === undefined
+      || String(store.latitude).trim() === ''
+      || String(store.longitude).trim() === ''
+    ) {
+      return false;
+    }
+
+    const latitude = Number(store.latitude);
+    const longitude = Number(store.longitude);
+    return Number.isFinite(latitude)
+      && Number.isFinite(longitude)
+      && Math.abs(latitude) <= 90
+      && Math.abs(longitude) <= 180;
+  }).map(store => ({
+    latitude: Number(store.latitude),
+    longitude: Number(store.longitude),
+    name: store.name
+  }))).replace(/</g, '\\u003c');
   const initialMarker = showMarker
-    ? `marker = L.marker(${initialCoordinates}).addTo(map);`
+    ? `marker = L.marker(${initialCoordinates}, {
+        icon: L.divIcon({
+          className: 'user-marker',
+          html: '<div style="width: 20px; height: 20px; background: #e74c3c; border: 3px solid white; border-radius: 50%; box-shadow: 0 2px 4px rgba(0,0,0,0.3);"></div>',
+          iconSize: [20, 20],
+          iconAnchor: [10, 10]
+        })
+      }).addTo(map);`
+    : '';
+  const searchRadius = showMarker
+    ? `const searchRadius = L.circle(${initialCoordinates}, {
+      radius: ${radius},
+      color: '#b0202b',
+      fillColor: '#b0202b',
+      fillOpacity: 0.08,
+      weight: 1
+    }).addTo(map);`
     : '';
   const sendLocation = 'window.parent.postMessage(JSON.stringify(point), "*");';
 
@@ -27,6 +66,30 @@ export function createOpenStreetMapHtml(center, showMarker) {
     }).addTo(map);
     let marker = null;
     ${initialMarker}
+    ${searchRadius}
+    const storeMarkers = ${storeMarkers};
+    const storeBounds = [];
+    storeMarkers.forEach(store => {
+      const storeMarker = L.marker([store.latitude, store.longitude], {
+        icon: L.divIcon({
+          className: 'store-marker',
+          html: '<div style="width: 16px; height: 16px; background: #3498db; border: 2px solid white; border-radius: 50%; box-shadow: 0 2px 4px rgba(0,0,0,0.3);"></div>',
+          iconSize: [16, 16],
+          iconAnchor: [8, 8]
+        })
+      }).addTo(map);
+      const popup = document.createElement('span');
+      popup.textContent = store.name;
+      storeMarker.bindPopup(popup);
+      storeBounds.push([store.latitude, store.longitude]);
+    });
+    if (${showMarker}) {
+      const bounds = searchRadius.getBounds();
+      storeBounds.forEach(point => bounds.extend(point));
+      map.fitBounds(bounds, { padding: [24, 24], maxZoom: 13 });
+    } else if (storeBounds.length) {
+      map.fitBounds(storeBounds, { padding: [24, 24], maxZoom: 13 });
+    }
     map.on('click', event => {
       const point = {
         latitude: event.latlng.lat,

@@ -1,4 +1,5 @@
 import { Link } from 'react-router-dom';
+import SiteFooter from '../components/SiteFooter.jsx';
 import SiteHeader from '../components/SiteHeader.jsx';
 
 export default function NotFoundPage() {
@@ -13,6 +14,7 @@ export default function NotFoundPage() {
           <Link className="button button-primary" to="/">Ir al inicio</Link>
         </main>
       </div>
+      <SiteFooter />
     </div>
   );
 }

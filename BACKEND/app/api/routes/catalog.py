@@ -1,6 +1,6 @@
 import logging
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Query
 from mysql.connector import Error
 
 from app.database import get_connection
@@ -11,21 +11,108 @@ router = APIRouter(prefix="/api/v1/stores", tags=["catalog"])
 
 
 @router.get("", response_model=list[StoreSummary])
-def list_stores():
+def list_stores(
+    q: str | None = Query(default=None, max_length=120),
+    category: str | None = Query(default=None, max_length=50),
+):
     connection = None
     cursor = None
+    search_term = q.strip() if q and q.strip() else None
+    selected_category = category.strip() if category and category.strip() else None
     try:
         connection = get_connection()
         cursor = connection.cursor(dictionary=True)
         cursor.execute(
             """
-            SELECT slug, nombre AS name
-            FROM tiendas
-            WHERE estado = 'activa'
-            ORDER BY nombre
-            """
+            SELECT t.slug, t.nombre AS name, t.descripcion AS description,
+                   t.direccion AS address, t.localidad AS locality,
+                   t.ciudad AS city,
+                   t.departamento AS region, t.latitud AS latitude,
+                   t.longitud AS longitude, t.logo_url,
+                   t.fecha_creacion AS created_at,
+                   (
+                       SELECT GROUP_CONCAT(DISTINCT c.nombre ORDER BY c.nombre SEPARATOR '|')
+                       FROM productos p
+                       INNER JOIN categorias c ON c.id = p.categoria_id
+                       WHERE p.tienda_id = t.id AND p.activo = TRUE AND p.stock > 0
+                   ) AS categories,
+                   h.dia_semana AS weekday,
+                   TIME_FORMAT(h.hora_apertura, '%H:%i') AS opens_at,
+                   TIME_FORMAT(h.hora_cierre, '%H:%i') AS closes_at,
+                   h.cerrado AS closed
+            FROM tiendas t
+            LEFT JOIN horarios_tienda h ON h.tienda_id = t.id
+            WHERE t.estado = 'activa'
+              AND (
+                  %s IS NULL
+                  OR CONCAT_WS(
+                      ' ', t.nombre, t.descripcion, t.direccion, t.localidad,
+                      t.ciudad, t.departamento
+                  )
+                     LIKE %s
+                  OR EXISTS (
+                      SELECT 1
+                      FROM productos p
+                      INNER JOIN categorias c ON c.id = p.categoria_id
+                      WHERE p.tienda_id = t.id AND p.activo = TRUE AND p.stock > 0
+                        AND CONCAT_WS(' ', p.nombre, p.tipo_corte, c.nombre) LIKE %s
+                  )
+              )
+              AND (
+                  %s IS NULL
+                  OR EXISTS (
+                      SELECT 1
+                      FROM productos p
+                      INNER JOIN categorias c ON c.id = p.categoria_id
+                      WHERE p.tienda_id = t.id AND p.activo = TRUE AND p.stock > 0
+                        AND c.nombre = %s
+                  )
+              )
+            ORDER BY t.nombre
+            """,
+            (
+                search_term,
+                f"%{search_term}%" if search_term else None,
+                f"%{search_term}%" if search_term else None,
+                selected_category,
+                selected_category,
+            ),
         )
-        return cursor.fetchall()
+        stores = {}
+        for row in cursor.fetchall():
+            store = stores.get(row["slug"])
+            if store is None:
+                store = {
+                    "slug": row["slug"],
+                    "name": row["name"],
+                    "description": row["description"],
+                    "address": row["address"],
+                    "locality": row["locality"],
+                    "city": row["city"],
+                    "region": row["region"],
+                    "latitude": row["latitude"],
+                    "longitude": row["longitude"],
+                    "logo_url": row["logo_url"],
+                    "created_at": row["created_at"].isoformat()
+                    if row["created_at"] is not None
+                    else None,
+                    "categories": row["categories"].split("|")
+                    if row["categories"]
+                    else [],
+                    "hours": [],
+                }
+                stores[row["slug"]] = store
+
+            if row["weekday"] is not None:
+                store["hours"].append(
+                    {
+                        "weekday": row["weekday"],
+                        "opens_at": row["opens_at"],
+                        "closes_at": row["closes_at"],
+                        "closed": bool(row["closed"]),
+                    }
+                )
+        return list(stores.values())
     except (Error, RuntimeError) as error:
         logger.exception("Could not load the public store directory")
         raise HTTPException(

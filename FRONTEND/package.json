@@ -6,6 +6,7 @@
   "packageManager": "pnpm@11.17.0",
   "scripts": {
     "dev": "vite",
+    "dev:docker": "vite --host 0.0.0.0",
     "build": "vite build",
     "preview": "vite preview"
   },

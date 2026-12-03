@@ -1,0 +1,2 @@
+ALTER TABLE pedidos
+    MODIFY COLUMN cliente_telefono VARCHAR(32) DEFAULT NULL;
