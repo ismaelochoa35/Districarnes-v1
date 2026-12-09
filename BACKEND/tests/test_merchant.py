@@ -1,4 +1,5 @@
 import asyncio
+from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 import hashlib
 import io
@@ -20,15 +21,27 @@ from app.api.routes.merchant import (
     normalize_store_logo,
     normalize_store_banner,
     normalize_payment_proof,
+    require_catalog_editor,
     attach_merchant_order_payment_proof,
+    create_merchant_product,
+    get_current_merchant,
+    list_merchant_products,
+    logout,
+    merchant_order_summary,
+    read_session,
+    read_store_hours,
     register_merchant_order_payment,
+    register_merchant,
+    resend_registration_code,
     read_store_profile,
     update_store_hours,
+    update_merchant_product,
     update_merchant_order,
     update_store_profile,
     update_store_location,
     upload_store_logo,
     upload_store_banner,
+    verify_merchant_email,
 )
 from app.auth import hash_password, verify_password
 from app.schemas.merchant import (
@@ -37,7 +50,9 @@ from app.schemas.merchant import (
     MerchantPasswordChange,
     MerchantPasswordReset,
     MerchantPasswordResetRequest,
+    MerchantProductInput,
     MerchantRegistration,
+    MerchantResendCode,
     MerchantStoreHour,
     MerchantStoreHoursUpdate,
     MerchantStoreLocationUpdate,
@@ -1103,6 +1118,434 @@ class MerchantStoreSettingsTests(unittest.TestCase):
         self.assertEqual(error.exception.status_code, 413)
         get_connection.assert_not_called()
         self.assertTrue(uploaded_file.closed)
+
+
+class MerchantRegistrationFlowTests(unittest.TestCase):
+    def registration(self):
+        return MerchantRegistration(
+            store_name="Carnes del Barrio",
+            name="Ana Pérez",
+            email="ana@example.com",
+            password="secure-password-123",
+            address="Calle 10 # 20-30",
+            locality="Suba",
+            latitude=4.711,
+            longitude=-74.0721,
+        )
+
+    def pending_registration(self, code="123456", **overrides):
+        pending = {
+            "id": 73,
+            "nombre_tienda": "Carnes del Barrio",
+            "direccion": "Calle 10 # 20-30",
+            "localidad": "Suba",
+            "ciudad": "Bogotá",
+            "departamento": "Bogotá D.C.",
+            "latitud": Decimal("4.711000"),
+            "longitud": Decimal("-74.072100"),
+            "nombre_propietario": "Ana Pérez",
+            "correo": "ana@example.com",
+            "password_hash": hash_password("secure-password-123"),
+            "codigo_hash": hash_password(code),
+            "intentos_fallidos": 0,
+            "expira_en": datetime.now(timezone.utc).replace(tzinfo=None)
+            + timedelta(minutes=5),
+        }
+        pending.update(overrides)
+        return pending
+
+    def test_registration_saves_pending_account_and_sends_code(self):
+        connection = FakeConnection({})
+        cursor = ScriptedCursor([None, None])
+        connection.fake_cursor = cursor
+
+        with (
+            patch("app.api.routes.merchant.get_connection", return_value=connection),
+            patch("app.api.routes.merchant.secrets.randbelow", return_value=12345),
+            patch("app.api.routes.merchant.send_registration_code") as send_code,
+        ):
+            result = register_merchant(self.registration())
+
+        pending_values = next(
+            values for query, values in cursor.executed
+            if "INSERT INTO registros_propietario_pendientes" in query
+        )
+        self.assertIn("código de seis dígitos", result["message"])
+        self.assertTrue(verify_password("012345", pending_values[10]))
+        self.assertTrue(verify_password(self.registration().password, pending_values[9]))
+        send_code.assert_called_once_with("ana@example.com", "012345", cursor.lastrowid)
+        self.assertTrue(connection.committed)
+        self.assertTrue(connection.closed)
+
+    def test_registration_rejects_existing_account(self):
+        connection = FakeConnection({})
+        connection.fake_cursor = ScriptedCursor([{"id": 8}])
+
+        with (
+            patch("app.api.routes.merchant.get_connection", return_value=connection),
+            patch("app.api.routes.merchant.send_registration_code") as send_code,
+        ):
+            with self.assertRaises(HTTPException) as error:
+                register_merchant(self.registration())
+
+        self.assertEqual(error.exception.status_code, 409)
+        self.assertTrue(connection.rolled_back)
+        send_code.assert_not_called()
+
+    def test_resend_code_updates_pending_record_and_sends_new_code(self):
+        connection = FakeConnection({})
+        cursor = ScriptedCursor([{"id": 73}])
+        connection.fake_cursor = cursor
+
+        with (
+            patch("app.api.routes.merchant.get_connection", return_value=connection),
+            patch("app.api.routes.merchant.secrets.randbelow", return_value=54321),
+            patch("app.api.routes.merchant.send_registration_code") as send_code,
+        ):
+            result = resend_registration_code(
+                MerchantResendCode(email="ANA@example.com")
+            )
+
+        update_values = next(
+            values
+            for query, values in cursor.executed
+            if "UPDATE registros_propietario_pendientes" in query
+        )
+        self.assertIn("nuevo código", result["message"])
+        self.assertTrue(verify_password("054321", update_values[0]))
+        self.assertEqual(update_values[3], 73)
+        send_code.assert_called_once_with("ana@example.com", "054321", 73)
+        self.assertTrue(connection.committed)
+
+    def test_resend_code_reports_cooldown_and_missing_registration(self):
+        for results, expected_status in (([None, {"id": 73}], 429), ([None, None], 404)):
+            connection = FakeConnection({})
+            connection.fake_cursor = ScriptedCursor(results)
+            with (
+                patch("app.api.routes.merchant.get_connection", return_value=connection),
+                self.assertRaises(HTTPException) as error,
+            ):
+                resend_registration_code(MerchantResendCode(email="ana@example.com"))
+
+            self.assertEqual(error.exception.status_code, expected_status)
+            self.assertTrue(connection.rolled_back)
+
+    def test_verification_creates_store_and_administrator(self):
+        connection = FakeConnection({})
+        cursor = ScriptedCursor([self.pending_registration(), None])
+        connection.fake_cursor = cursor
+
+        with patch("app.api.routes.merchant.get_connection", return_value=connection):
+            result = verify_merchant_email(
+                MerchantVerificationCode(email="ANA@example.com", code="123456")
+            )
+
+        inserts = [
+            (query, values) for query, values in cursor.executed
+            if "INSERT INTO tiendas" in query
+            or "INSERT INTO administradores" in query
+        ]
+        self.assertTrue(result["verified"])
+        self.assertEqual(len(inserts), 2)
+        self.assertTrue(any("INSERT INTO tiendas" in query for query, _ in inserts))
+        self.assertTrue(any("INSERT INTO administradores" in query for query, _ in inserts))
+        self.assertTrue(connection.committed)
+
+    def test_verification_rejects_missing_expired_exhausted_and_wrong_codes(self):
+        test_cases = (
+            (None, 400, False),
+            (self.pending_registration(expira_en=datetime(2000, 1, 1)), 400, True),
+            (self.pending_registration(intentos_fallidos=5), 429, False),
+            (self.pending_registration(code="000000"), 400, True),
+        )
+        for pending, expected_status, _ in test_cases:
+            connection = FakeConnection({})
+            connection.fake_cursor = ScriptedCursor([pending] if pending else [None])
+            with (
+                patch("app.api.routes.merchant.get_connection", return_value=connection),
+                self.assertRaises(HTTPException) as error,
+            ):
+                verify_merchant_email(
+                    MerchantVerificationCode(email="ana@example.com", code="123456")
+                )
+
+            self.assertEqual(error.exception.status_code, expected_status)
+
+
+class MerchantAuthorizationAndProductTests(unittest.TestCase):
+    def request_with_cookie(self, cookie=None):
+        headers = []
+        if cookie:
+            headers.append((b"cookie", f"merchant_session={cookie}".encode("ascii")))
+        return Request(
+            {
+                "type": "http",
+                "method": "GET",
+                "path": "/api/v1/merchant/auth/me",
+                "headers": headers,
+                "query_string": b"",
+                "server": ("testserver", 80),
+                "client": ("testclient", 50000),
+                "scheme": "http",
+                "root_path": "",
+                "http_version": "1.1",
+            }
+        )
+
+    def product(self):
+        return MerchantProductInput(
+            name="Punta de anca",
+            cut="Filete",
+            category_id=3,
+            unit="kg",
+            price="37000.00",
+            stock="5.000",
+            active=True,
+        )
+
+    def test_session_requires_cookie_and_loads_active_merchant(self):
+        with self.assertRaises(HTTPException) as missing_cookie:
+            get_current_merchant(self.request_with_cookie())
+        self.assertEqual(missing_cookie.exception.status_code, 401)
+
+        merchant = {
+            "id": 8,
+            "name": "Ana",
+            "email": "ana@example.com",
+            "role": "propietario",
+            "must_change_password": False,
+            "store_id": 42,
+            "store_slug": "carnes-del-barrio",
+            "store_name": "Carnes del Barrio",
+        }
+        connection = FakeConnection(merchant)
+        connection.fake_cursor.fetchone = lambda: merchant
+        with patch("app.api.routes.merchant.get_connection", return_value=connection):
+            result = get_current_merchant(self.request_with_cookie("session-token"))
+
+        self.assertEqual(result, merchant)
+        self.assertEqual(
+            connection.fake_cursor.executed[0][1],
+            (hashlib.sha256(b"session-token").hexdigest(),),
+        )
+        self.assertTrue(connection.closed)
+
+    def test_session_rejects_invalid_database_session(self):
+        connection = FakeConnection(None)
+        with patch("app.api.routes.merchant.get_connection", return_value=connection):
+            with self.assertRaises(HTTPException) as error:
+                get_current_merchant(self.request_with_cookie("expired-token"))
+
+        self.assertEqual(error.exception.status_code, 401)
+        self.assertTrue(connection.closed)
+
+    def test_session_reports_database_errors_and_returns_public_identity(self):
+        with patch(
+            "app.api.routes.merchant.get_connection",
+            side_effect=RuntimeError("database unavailable"),
+        ):
+            with self.assertRaises(HTTPException) as error:
+                get_current_merchant(self.request_with_cookie("session-token"))
+        self.assertEqual(error.exception.status_code, 503)
+
+        merchant = {
+            "id": 8,
+            "name": "Ana",
+            "email": "ana@example.com",
+            "role": "propietario",
+            "must_change_password": False,
+            "store_id": 42,
+            "store_slug": "carnes-del-barrio",
+            "store_name": "Carnes del Barrio",
+        }
+        identity = read_session(merchant)
+        self.assertEqual(identity["id"], 8)
+        self.assertNotIn("store_id", identity)
+
+    def test_logout_revokes_token_and_clears_cookie(self):
+        connection = FakeConnection({})
+        request = self.request_with_cookie("session-token")
+        response = Response()
+
+        with patch("app.api.routes.merchant.get_connection", return_value=connection):
+            result = logout(request, response)
+
+        self.assertIs(result, response)
+        self.assertEqual(response.status_code, 204)
+        self.assertIn("merchant_session=", response.headers["set-cookie"])
+        self.assertEqual(
+            connection.fake_cursor.executed[0][1],
+            (hashlib.sha256(b"session-token").hexdigest(),),
+        )
+        self.assertTrue(connection.committed)
+
+        no_token_response = Response()
+        logout(self.request_with_cookie(), no_token_response)
+        self.assertEqual(no_token_response.status_code, 204)
+
+    def test_product_creation_and_update_are_scoped_to_merchant(self):
+        merchant = {
+            "store_id": 42,
+            "role": "propietario",
+            "must_change_password": False,
+        }
+        create_connection = FakeConnection({})
+        create_cursor = ScriptedCursor([{"id": 3}])
+        create_cursor.lastrowid = 91
+        create_connection.fake_cursor = create_cursor
+        with patch(
+            "app.api.routes.merchant.get_connection",
+            return_value=create_connection,
+        ):
+            created = create_merchant_product(self.product(), merchant)
+
+        self.assertEqual(created, {"id": 91})
+        insert = next(
+            values for query, values in create_cursor.executed
+            if "INSERT INTO productos" in query
+        )
+        self.assertEqual(insert[0], 42)
+        self.assertEqual(insert[1], "Punta de anca")
+        self.assertTrue(create_connection.committed)
+
+        update_connection = FakeConnection({})
+        update_cursor = ScriptedCursor([{"id": 3}])
+        update_cursor.rowcount = 1
+        update_connection.fake_cursor = update_cursor
+        with patch(
+            "app.api.routes.merchant.get_connection",
+            return_value=update_connection,
+        ):
+            result = update_merchant_product(91, self.product(), merchant)
+
+        self.assertTrue(result["updated"])
+        update = next(
+            values for query, values in update_cursor.executed
+            if "UPDATE productos" in query
+        )
+        self.assertEqual(update[-2:], (91, 42))
+        self.assertTrue(update_connection.committed)
+
+    def test_product_update_rejects_another_stores_product(self):
+        connection = FakeConnection({})
+        cursor = ScriptedCursor([{"id": 3}, None])
+        cursor.rowcount = 0
+        connection.fake_cursor = cursor
+
+        with (
+            patch("app.api.routes.merchant.get_connection", return_value=connection),
+            self.assertRaises(HTTPException) as error,
+        ):
+            update_merchant_product(
+                91,
+                self.product(),
+                {
+                    "store_id": 42,
+                    "role": "propietario",
+                    "must_change_password": False,
+                },
+            )
+
+        self.assertEqual(error.exception.status_code, 404)
+        self.assertTrue(connection.rolled_back)
+
+    def test_product_listing_returns_store_products(self):
+        connection = FakeConnection({})
+        cursor = FakeCursor({})
+        cursor.fetchall = lambda: [
+            {"id": 91, "name": "Punta de anca", "active": True}
+        ]
+        connection.fake_cursor = cursor
+
+        with patch("app.api.routes.merchant.get_connection", return_value=connection):
+            result = list_merchant_products(
+                {"store_id": 42, "must_change_password": False}
+            )
+
+        self.assertEqual(result[0]["id"], 91)
+        self.assertIn("WHERE p.tienda_id = %s", cursor.executed[0][0])
+        self.assertEqual(cursor.executed[0][1], (42,))
+
+    def test_store_hours_can_be_read(self):
+        connection = FakeConnection({})
+        cursor = FakeCursor({})
+        cursor.fetchall = lambda: []
+        connection.fake_cursor = cursor
+
+        with patch("app.api.routes.merchant.get_connection", return_value=connection):
+            result = read_store_hours(
+                {"store_id": 42, "must_change_password": False}
+            )
+
+        self.assertEqual(len(result), 7)
+        self.assertEqual(result[0], {
+            "weekday": 0,
+            "opens_at": None,
+            "closes_at": None,
+            "closed": True,
+        })
+        self.assertEqual(cursor.executed[0][1], (42,))
+
+    def test_catalog_editor_requires_an_allowed_role_and_completed_password(self):
+        require_catalog_editor(
+            {"role": "propietario", "must_change_password": False}
+        )
+
+        with self.assertRaises(HTTPException) as error:
+            require_catalog_editor(
+                {"role": "carnicero", "must_change_password": False}
+            )
+        self.assertEqual(error.exception.status_code, 403)
+
+        with self.assertRaises(HTTPException) as error:
+            require_catalog_editor(
+                {"role": "propietario", "must_change_password": True}
+            )
+        self.assertEqual(error.exception.status_code, 403)
+
+    def test_store_hours_read_merges_configured_days_with_closed_defaults(self):
+        connection = FakeConnection({})
+        cursor = FakeCursor({})
+        cursor.fetchall = lambda: [
+            {
+                "weekday": 0,
+                "opens_at": "09:00",
+                "closes_at": "18:00",
+                "closed": 0,
+            }
+        ]
+        connection.fake_cursor = cursor
+
+        with patch("app.api.routes.merchant.get_connection", return_value=connection):
+            result = read_store_hours(
+                {"store_id": 42, "must_change_password": False}
+            )
+
+        self.assertEqual(len(result), 7)
+        self.assertEqual(result[0]["opens_at"], "09:00")
+        self.assertFalse(result[0]["closed"])
+        self.assertTrue(result[1]["closed"])
+
+    def test_order_summary_defaults_empty_counts_to_zero(self):
+        connection = FakeConnection({})
+        cursor = FakeCursor({})
+        cursor.fetchone = lambda: {
+            "total": 3,
+            "pending": None,
+            "in_progress": 1,
+        }
+        connection.fake_cursor = cursor
+
+        with patch("app.api.routes.merchant.get_connection", return_value=connection):
+            result = merchant_order_summary(
+                None,
+                {"store_id": 42, "must_change_password": False},
+            )
+
+        self.assertEqual(result["total"], 3)
+        self.assertEqual(result["pending"], 0)
+        self.assertEqual(result["in_progress"], 1)
+        self.assertEqual(cursor.executed[0][1][0], 42)
 
 
 if __name__ == "__main__":

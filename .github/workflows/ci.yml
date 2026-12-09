@@ -7,6 +7,63 @@ on:
     branches: [main]
 
 jobs:
+  quality-checks:
+    name: Análisis estático, pruebas y cobertura
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Configurar Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Instalar uv
+        uses: astral-sh/setup-uv@v6
+
+      - name: Instalar herramientas backend
+        run: uv sync --locked --group dev
+        working-directory: BACKEND
+
+      - name: Análisis estático Python
+        run: uv run --locked ruff check app tests
+        working-directory: BACKEND
+
+      - name: Ejecutar pruebas backend con cobertura
+        run: uv run --locked coverage run --source=app -m unittest discover -s tests
+        working-directory: BACKEND
+
+      - name: Exigir cobertura mínima del 80 %
+        run: uv run --locked coverage report
+        working-directory: BACKEND
+
+      - name: Instalar pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 11.17.0
+          run_install: false
+
+      - name: Configurar Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: FRONTEND/pnpm-lock.yaml
+
+      - name: Instalar herramientas frontend
+        run: pnpm install --frozen-lockfile
+        working-directory: FRONTEND
+
+      - name: Análisis estático JavaScript y React
+        run: pnpm lint
+        working-directory: FRONTEND
+
+      - name: Construir frontend
+        run: pnpm build
+        working-directory: FRONTEND
+
   prueba-de-humo:
     name: Construir y prueba de humo
     runs-on: ubuntu-latest

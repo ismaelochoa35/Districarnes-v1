@@ -100,7 +100,16 @@ Docker solo reinicia contenedores que se detienen (`exited`). Un contenedor `unh
   Resultado: PASS — todas las pruebas superadas.
 ```
 
-**Salida contra la nube (producción — Render):** *(se actualiza tras el redespliegue con el nuevo /health)*
+**Verificación contra producción (Render), 2026-12-09:**
+
+| Solicitud | Resultado |
+|---|---|
+| `GET https://districarnes-frontend.onrender.com/` | HTTP 200; HTTPS validado |
+| `GET https://districarnes-backend.onrender.com/health` | HTTP 200; HTTPS validado |
+| MySQL informado por `/health` | `database.status = ok` |
+| Versión informada por `/health` | `1.0.0` |
+
+La verificación fue de solo lectura. No se enviaron pedidos ni correos desde producción. La etiqueta/commit activo en Render y la separación de variables en el panel aún requieren evidencia visual con secretos ocultos.
 
 ### Casos funcionales
 

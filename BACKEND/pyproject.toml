@@ -10,3 +10,29 @@ dependencies = [
     "python-multipart>=0.0.34",
     "uvicorn[standard]>=0.34,<1",
 ]
+
+[dependency-groups]
+dev = [
+    "coverage>=7.18.0",
+    "ruff>=0.17.6",
+]
+
+[tool.coverage.run]
+branch = false
+source = ["app"]
+omit = [
+    "app/create_merchant_admin.py",
+    "app/seed_demo_merchants.py",
+]
+
+[tool.coverage.report]
+fail_under = 80
+precision = 1
+show_missing = true
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E4", "E7", "E9", "F"]

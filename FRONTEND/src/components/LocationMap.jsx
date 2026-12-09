@@ -3,9 +3,10 @@ import { createOpenStreetMapHtml } from '../../utils/openStreetMapHtml.js';
 
 export default function LocationMap({ center, showMarker, onLocationSelected, stores = [], radius = 1500 }) {
   const iframeRef = useRef(null);
+  const { latitude, longitude } = center;
   const html = useMemo(
-    () => createOpenStreetMapHtml(center, showMarker, stores, radius),
-    [center.latitude, center.longitude, showMarker, stores, radius]
+    () => createOpenStreetMapHtml({ latitude, longitude }, showMarker, stores, radius),
+    [latitude, longitude, showMarker, stores, radius]
   );
 
   useEffect(() => {

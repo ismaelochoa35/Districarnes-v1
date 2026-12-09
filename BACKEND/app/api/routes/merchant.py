@@ -1,5 +1,4 @@
 import logging
-import os
 import re
 import secrets
 import smtplib
@@ -42,7 +41,6 @@ from app.schemas.merchant import (
     MerchantIdentity,
     MerchantLogin,
     MerchantOrder,
-    MerchantOrderItem,
     MerchantOrderSummary,
     MerchantOrderUpdate,
     MerchantPasswordChange,
