@@ -13,6 +13,7 @@ class StoreHours(BaseModel):
 class StoreSummary(BaseModel):
     slug: str
     name: str
+    slogan: str | None = None
     description: str | None = None
     address: str | None = None
     locality: str | None = None
@@ -21,6 +22,8 @@ class StoreSummary(BaseModel):
     latitude: Decimal | None = None
     longitude: Decimal | None = None
     logo_url: str | None = None
+    banner_url: str | None = None
+    hours_are_estimates: bool = False
     created_at: str | None = None
     categories: list[str] = Field(default_factory=list)
     hours: list[StoreHours] = Field(default_factory=list)

@@ -2,15 +2,16 @@ import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import SiteFooter from '../components/SiteFooter.jsx';
 import SiteHeader from '../components/SiteHeader.jsx';
+import { useToast } from '../components/Toast.jsx';
 import { requestJson } from '../lib/api.js';
 
 export default function MerchantPasswordChangePage() {
   const navigate = useNavigate();
+  const showToast = useToast();
   const [loading, setLoading] = useState(true);
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [confirmation, setConfirmation] = useState('');
-  const [error, setError] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => {
@@ -28,7 +29,7 @@ export default function MerchantPasswordChangePage() {
         if (requestError.status === 401) {
           navigate('/?acceso=login', { replace: true });
         } else {
-          setError(requestError.message || 'No se pudo validar la sesión.');
+          showToast(requestError.message || 'No se pudo validar la sesión.', 'error');
         }
       })
       .finally(() => {
@@ -38,13 +39,12 @@ export default function MerchantPasswordChangePage() {
     return () => {
       active = false;
     };
-  }, [navigate]);
+  }, [navigate, showToast]);
 
   async function submitChange(event) {
     event.preventDefault();
-    setError('');
     if (newPassword !== confirmation) {
-      setError('Las contraseñas nuevas no coinciden.');
+      showToast('Las contraseñas nuevas no coinciden.', 'error');
       return;
     }
 
@@ -58,9 +58,10 @@ export default function MerchantPasswordChangePage() {
           new_password: newPassword
         })
       });
+      showToast('Contraseña actualizada exitosamente.');
       navigate('/carnicero', { replace: true });
     } catch (requestError) {
-      setError(requestError.message || 'No se pudo cambiar la contraseña.');
+      showToast(requestError.message || 'No se pudo cambiar la contraseña.', 'error');
     } finally {
       setSubmitting(false);
     }
@@ -113,7 +114,6 @@ export default function MerchantPasswordChangePage() {
                   value={confirmation}
                 />
               </label>
-              {error ? <p className="merchant-error" role="alert">{error}</p> : null}
               <button
                 className="button button-primary"
                 disabled={submitting || loading}

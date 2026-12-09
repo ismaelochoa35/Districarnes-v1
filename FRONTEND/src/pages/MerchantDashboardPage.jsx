@@ -1,16 +1,18 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import SiteFooter from '../components/SiteFooter.jsx';
+import StoreHero from '../components/StoreHero.jsx';
 import SiteHeader from '../components/SiteHeader.jsx';
+import Toast from '../components/Toast.jsx';
 import { formatMoney, formatQuantity } from '../lib/formatters.js';
 import { requestJson, resolveApiResource } from '../lib/api.js';
 import { getCurrentCoordinates } from '../lib/geolocation.js';
+import { clearSessionDraft, readSessionDraft, writeSessionDraft } from '../lib/sessionDrafts.js';
 
 const NEXT_STATUS = {
   recibido: ['confirmado', 'cancelado'],
   confirmado: ['preparando', 'cancelado'],
-  preparando: ['listo', 'cancelado'],
-  listo: ['entregado', 'cancelado'],
+  preparando: ['entregado', 'cancelado'],
   entregado: [],
   cancelado: []
 };
@@ -19,15 +21,19 @@ const STATUS_LABELS = {
   recibido: 'Recibido',
   confirmado: 'Confirmado',
   preparando: 'Preparando',
-  listo: 'Listo',
   entregado: 'Entregado',
   cancelado: 'Cancelado'
 };
 
+const ORDER_GROUPS = [
+  { id: 'pending', label: 'Pendientes', statuses: ['recibido', 'confirmado'] },
+  { id: 'in-progress', label: 'En proceso', statuses: ['preparando'] },
+  { id: 'finished', label: 'Finalizados', statuses: ['entregado', 'cancelado'] }
+];
+
 const NEXT_LABELS = {
   confirmado: 'Confirmar pedido',
   preparando: 'Empezar preparación',
-  listo: 'Marcar como listo',
   entregado: 'Marcar entregado',
   cancelado: 'Cancelar pedido'
 };
@@ -64,50 +70,96 @@ const DEFAULT_ORDER_DATE = (() => {
 })();
 const EMPTY_STORE_PROFILE = {
   store_name: '',
+  slogan: '',
   description: '',
   address: '',
   locality: '',
   city: '',
   department: '',
-  logo_url: null
+  latitude: null,
+  longitude: null,
+  hours_are_estimates: false,
+  logo_url: null,
+  banner_url: null
 };
 const ORDERS_PER_PAGE = 10;
+const PRODUCTS_PER_PAGE = 10;
+const MERCHANT_SECTIONS = ['orders', 'products', 'location', 'profile', 'hours'];
+
+function merchantDraftKey(storeSlug) {
+  return `merchant-dashboard:${storeSlug}`;
+}
 
 function formatOrderQuantity(quantity, unit) {
   const label = unit === 'unidad' && Number(quantity) !== 1 ? 'unidades' : unit;
   return `${formatQuantity(Number(quantity))} ${label}`;
 }
 
+function hasStoreCoordinates(profile) {
+  if (
+    profile.latitude === null
+    || profile.latitude === undefined
+    || profile.longitude === null
+    || profile.longitude === undefined
+    || String(profile.latitude).trim() === ''
+    || String(profile.longitude).trim() === ''
+  ) {
+    return false;
+  }
+
+  const latitude = Number(profile.latitude);
+  const longitude = Number(profile.longitude);
+  return Number.isFinite(latitude)
+    && Number.isFinite(longitude)
+    && Math.abs(latitude) <= 90
+    && Math.abs(longitude) <= 180;
+}
+
 export default function MerchantDashboardPage() {
   const navigate = useNavigate();
   const [merchant, setMerchant] = useState(null);
+  const [draftHydrated, setDraftHydrated] = useState(false);
   const [orders, setOrders] = useState([]);
   const [summary, setSummary] = useState(null);
   const [products, setProducts] = useState([]);
   const [categories, setCategories] = useState([]);
   const [section, setSection] = useState('orders');
+  const [productFormExpanded, setProductFormExpanded] = useState(true);
   const [selectedDate, setSelectedDate] = useState(DEFAULT_ORDER_DATE);
   const [orderSearch, setOrderSearch] = useState('');
   const [orderStatus, setOrderStatus] = useState('all');
   const [orderPage, setOrderPage] = useState(1);
+  const [productSearch, setProductSearch] = useState('');
+  const [productCategory, setProductCategory] = useState('all');
+  const [productVisibility, setProductVisibility] = useState('all');
+  const [productPage, setProductPage] = useState(1);
   const [expandedOrders, setExpandedOrders] = useState(() => new Set());
   const [storeProfile, setStoreProfile] = useState(EMPTY_STORE_PROFILE);
   const [storeHours, setStoreHours] = useState([]);
+  const [storeHoursDirty, setStoreHoursDirty] = useState(false);
   const [logoFile, setLogoFile] = useState(null);
   const [logoPreview, setLogoPreview] = useState('');
+  const [bannerFile, setBannerFile] = useState(null);
+  const [bannerPreview, setBannerPreview] = useState('');
   const [productForm, setProductForm] = useState(EMPTY_PRODUCT);
   const [editingProduct, setEditingProduct] = useState(null);
   const [paymentMethods, setPaymentMethods] = useState({});
+  const [paymentProofFiles, setPaymentProofFiles] = useState({});
+  const [savingPaymentOrders, setSavingPaymentOrders] = useState(() => new Set());
   const [loadingOrders, setLoadingOrders] = useState(false);
   const [loading, setLoading] = useState(true);
   const [savingProduct, setSavingProduct] = useState(false);
   const [savingLocation, setSavingLocation] = useState(false);
   const [savingProfile, setSavingProfile] = useState(false);
-  const [uploadingLogo, setUploadingLogo] = useState(false);
   const [savingHours, setSavingHours] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const ordersRequestId = useRef(0);
+
+  const dismissToast = useCallback(() => {
+    setError('');
+    setNotice('');
+  }, []);
 
   const loadOrders = useCallback(async (date = DEFAULT_ORDER_DATE) => {
     const requestId = ++ordersRequestId.current;
@@ -154,9 +206,24 @@ export default function MerchantDashboardPage() {
           navigate('/carnicero/cambiar-clave', { replace: true });
           return;
         }
+        const savedDraft = readSessionDraft(merchantDraftKey(identity.store_slug), null);
         setMerchant(identity);
+        if (savedDraft) {
+          if (MERCHANT_SECTIONS.includes(savedDraft.section)) setSection(savedDraft.section);
+          setProductFormExpanded(savedDraft.productFormExpanded ?? true);
+          setSelectedDate(savedDraft.selectedDate || DEFAULT_ORDER_DATE);
+          setOrderSearch(savedDraft.orderSearch || '');
+          setOrderStatus(savedDraft.orderStatus || 'all');
+          setOrderPage(Number(savedDraft.orderPage) || 1);
+          setProductSearch(savedDraft.productSearch || '');
+          setProductCategory(savedDraft.productCategory || 'all');
+          setProductVisibility(savedDraft.productVisibility || 'all');
+          setProductPage(Number(savedDraft.productPage) || 1);
+          setEditingProduct(savedDraft.editingProduct || null);
+          setProductForm({ ...EMPTY_PRODUCT, ...savedDraft.productForm });
+        }
         const [, productList, categoryList, profile, hours] = await Promise.all([
-          loadOrders(DEFAULT_ORDER_DATE),
+          loadOrders(savedDraft?.selectedDate || DEFAULT_ORDER_DATE),
           requestJson('/api/v1/merchant/products'),
           requestJson('/api/v1/merchant/categories'),
           requestJson('/api/v1/merchant/store/profile'),
@@ -165,15 +232,28 @@ export default function MerchantDashboardPage() {
         if (!active) return;
         setProducts(productList);
         setCategories(categoryList);
+        const savedProfileDraft = savedDraft?.storeProfile || profile;
         setStoreProfile({
-          ...profile,
-          description: profile.description || ''
+          ...savedProfileDraft,
+          latitude: profile.latitude,
+          longitude: profile.longitude,
+          hours_are_estimates: profile.hours_are_estimates,
+          slogan: savedProfileDraft.slogan ?? profile.slogan ?? '',
+          description: savedProfileDraft.description ?? profile.description ?? ''
         });
-        setStoreHours(hours);
+        const savedHoursDraft = savedDraft?.storeHours;
+        const hasUnsavedHoursDraft = savedDraft?.storeHoursDirty === true
+          && Array.isArray(savedHoursDraft)
+          && savedHoursDraft.length === 7;
+        setStoreHours(hasUnsavedHoursDraft ? savedHoursDraft : hours);
+        setStoreHoursDirty(hasUnsavedHoursDraft);
         setProductForm(current => ({
           ...current,
-          category_id: current.category_id || String(categoryList[0]?.id || '')
+          category_id: categoryList.some(category => String(category.id) === current.category_id)
+            ? current.category_id
+            : String(categoryList[0]?.id || '')
         }));
+        setDraftHydrated(true);
       } catch (requestError) {
         if (requestError.status === 401) {
           navigate('/?acceso=login', { replace: true });
@@ -192,6 +272,45 @@ export default function MerchantDashboardPage() {
   }, [loadOrders, navigate]);
 
   useEffect(() => {
+    if (!draftHydrated || !merchant?.store_slug) return;
+    writeSessionDraft(merchantDraftKey(merchant.store_slug), {
+      section,
+      productFormExpanded,
+      selectedDate,
+      orderSearch,
+      orderStatus,
+      orderPage,
+      productSearch,
+      productCategory,
+      productVisibility,
+      productPage,
+      editingProduct,
+      productForm,
+      storeProfile,
+      storeHours,
+      storeHoursDirty
+    });
+  }, [
+    draftHydrated,
+    editingProduct,
+    merchant,
+    orderPage,
+    orderSearch,
+    orderStatus,
+    productCategory,
+    productForm,
+    productFormExpanded,
+    productPage,
+    productSearch,
+    productVisibility,
+    section,
+    storeHoursDirty,
+    selectedDate,
+    storeHours,
+    storeProfile
+  ]);
+
+  useEffect(() => {
     if (!logoFile) {
       setLogoPreview(resolveApiResource(storeProfile.logo_url));
       return undefined;
@@ -200,6 +319,16 @@ export default function MerchantDashboardPage() {
     setLogoPreview(previewUrl);
     return () => URL.revokeObjectURL(previewUrl);
   }, [logoFile, storeProfile.logo_url]);
+
+  useEffect(() => {
+    if (!bannerFile) {
+      setBannerPreview(resolveApiResource(storeProfile.banner_url));
+      return undefined;
+    }
+    const previewUrl = URL.createObjectURL(bannerFile);
+    setBannerPreview(previewUrl);
+    return () => URL.revokeObjectURL(previewUrl);
+  }, [bannerFile, storeProfile.banner_url]);
 
   const filteredOrders = useMemo(() => {
     const normalizedSearch = orderSearch.trim().toLocaleLowerCase('es-CO');
@@ -221,15 +350,46 @@ export default function MerchantDashboardPage() {
     (visibleOrderPage - 1) * ORDERS_PER_PAGE,
     visibleOrderPage * ORDERS_PER_PAGE
   );
+  const visibleOrderGroups = ORDER_GROUPS
+    .map(group => ({
+      ...group,
+      orders: visibleOrders.filter(order => group.statuses.includes(order.status))
+    }))
+    .filter(group => group.orders.length > 0);
+
+  const filteredProducts = useMemo(() => {
+    const normalizedSearch = productSearch.trim().toLocaleLowerCase('es-CO');
+    return products.filter(product => {
+      if (productCategory !== 'all' && String(product.category_id) !== productCategory) {
+        return false;
+      }
+      if (productVisibility === 'published' && !product.active) return false;
+      if (productVisibility === 'hidden' && product.active) return false;
+      if (!normalizedSearch) return true;
+      const searchableText = [product.name, product.cut, product.category]
+        .filter(Boolean)
+        .join(' ')
+        .toLocaleLowerCase('es-CO');
+      return searchableText.includes(normalizedSearch);
+    });
+  }, [productCategory, productSearch, productVisibility, products]);
+  const totalProductPages = Math.ceil(filteredProducts.length / PRODUCTS_PER_PAGE);
+  const visibleProductPage = Math.min(productPage, Math.max(totalProductPages, 1));
+  const visibleProducts = filteredProducts.slice(
+    (visibleProductPage - 1) * PRODUCTS_PER_PAGE,
+    visibleProductPage * PRODUCTS_PER_PAGE
+  );
+  const hasSavedLocation = hasStoreCoordinates(storeProfile);
 
   useEffect(() => {
-    setOrderPage(1);
-  }, [orderSearch, orderStatus, selectedDate]);
+    setProductPage(page => Math.min(page, Math.max(totalProductPages, 1)));
+  }, [totalProductPages]);
 
   async function logout() {
     setError('');
     try {
       await requestJson('/api/v1/merchant/auth/logout', { method: 'POST' });
+      if (merchant?.store_slug) clearSessionDraft(merchantDraftKey(merchant.store_slug));
       navigate('/?acceso=login', { replace: true });
     } catch (requestError) {
       setError(requestError.message || 'No se pudo cerrar sesión.');
@@ -242,7 +402,7 @@ export default function MerchantDashboardPage() {
     setNotice('');
     try {
       const coordinates = await getCurrentCoordinates();
-      await requestJson('/api/v1/merchant/store/location', {
+      const location = await requestJson('/api/v1/merchant/store/location', {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -250,6 +410,11 @@ export default function MerchantDashboardPage() {
           longitude: Number(coordinates.longitude.toFixed(6))
         })
       });
+      setStoreProfile(current => ({
+        ...current,
+        latitude: location.latitude,
+        longitude: location.longitude
+      }));
       setNotice('Ubicación guardada. Tu carnicería ya puede aparecer en el mapa.');
     } catch (requestError) {
       setError(requestError.message || 'No se pudo guardar la ubicación de la carnicería.');
@@ -262,20 +427,95 @@ export default function MerchantDashboardPage() {
     setError('');
     setNotice('');
     try {
-      await requestJson(`/api/v1/merchant/orders/${orderId}`, {
+      const result = await requestJson(`/api/v1/merchant/orders/${orderId}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(changes)
       });
-      await loadOrders(selectedDate);
-      setNotice(successMessage);
+      const refreshes = [loadOrders(selectedDate)];
+      if (changes.status === 'confirmado' || changes.status === 'cancelado') {
+        refreshes.push(loadProducts());
+      }
+      await Promise.all(refreshes);
+      setNotice([
+        successMessage,
+        ...(result.notification_warnings || [])
+      ].filter(Boolean).join(' '));
     } catch (requestError) {
       setError(requestError.message || 'No se pudo actualizar el pedido.');
     }
   }
 
+  async function registerOrderPayment(order) {
+    setError('');
+    setNotice('');
+    setSavingPaymentOrders(current => new Set(current).add(order.id));
+    try {
+      const formData = new FormData();
+      formData.append('payment_method', paymentMethods[order.id] || 'efectivo');
+      if (paymentProofFiles[order.id]) {
+        formData.append('image', paymentProofFiles[order.id]);
+      }
+      const result = await requestJson(`/api/v1/merchant/orders/${order.id}/payment`, {
+        method: 'POST',
+        body: formData
+      });
+      setPaymentProofFiles(current => {
+        const next = { ...current };
+        delete next[order.id];
+        return next;
+      });
+      await loadOrders(selectedDate);
+      setNotice([
+        `Pago registrado para el turno ${order.turn_number}.`,
+        ...(result.notification_warnings || [])
+      ].filter(Boolean).join(' '));
+    } catch (requestError) {
+      setError(requestError.message || 'No se pudo registrar el pago.');
+    } finally {
+      setSavingPaymentOrders(current => {
+        const next = new Set(current);
+        next.delete(order.id);
+        return next;
+      });
+    }
+  }
+
+  async function attachOrderPaymentProof(order) {
+    const image = paymentProofFiles[order.id];
+    if (!image) return;
+
+    setError('');
+    setNotice('');
+    setSavingPaymentOrders(current => new Set(current).add(order.id));
+    try {
+      const formData = new FormData();
+      formData.append('image', image);
+      await requestJson(`/api/v1/merchant/orders/${order.id}/payment-proof`, {
+        method: 'POST',
+        body: formData
+      });
+      setPaymentProofFiles(current => {
+        const next = { ...current };
+        delete next[order.id];
+        return next;
+      });
+      await loadOrders(selectedDate);
+      setNotice(`Soporte guardado para el turno ${order.turn_number}.`);
+    } catch (requestError) {
+      setError(requestError.message || 'No se pudo adjuntar el soporte del pago.');
+    } finally {
+      setSavingPaymentOrders(current => {
+        const next = new Set(current);
+        next.delete(order.id);
+        return next;
+      });
+    }
+  }
+
   function editProduct(product) {
     setEditingProduct(product.id);
+    setProductFormExpanded(true);
     setProductForm({
       name: product.name,
       cut: product.cut || '',
@@ -316,6 +556,10 @@ export default function MerchantDashboardPage() {
         }
       );
       await loadProducts();
+      setProductSearch('');
+      setProductCategory('all');
+      setProductVisibility('all');
+      setProductPage(1);
       setProductForm({
         ...EMPTY_PRODUCT,
         category_id: String(categories[0]?.id || '')
@@ -359,11 +603,34 @@ export default function MerchantDashboardPage() {
     setError('');
     setNotice('');
     try {
+      if (logoFile) {
+        const formData = new FormData();
+        formData.append('image', logoFile);
+        const result = await requestJson('/api/v1/merchant/store/logo', {
+          method: 'POST',
+          body: formData
+        });
+        setStoreProfile(current => ({ ...current, logo_url: result.logo_url }));
+        setLogoFile(null);
+      }
+
+      if (bannerFile) {
+        const formData = new FormData();
+        formData.append('image', bannerFile);
+        const result = await requestJson('/api/v1/merchant/store/banner', {
+          method: 'POST',
+          body: formData
+        });
+        setStoreProfile(current => ({ ...current, banner_url: result.banner_url }));
+        setBannerFile(null);
+      }
+
       const savedProfile = await requestJson('/api/v1/merchant/store/profile', {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           store_name: storeProfile.store_name,
+          slogan: storeProfile.slogan || null,
           description: storeProfile.description || null,
           address: storeProfile.address,
           locality: storeProfile.locality,
@@ -373,41 +640,17 @@ export default function MerchantDashboardPage() {
       });
       setStoreProfile({
         ...savedProfile,
+        slogan: savedProfile.slogan || '',
         description: savedProfile.description || ''
       });
       setMerchant(current => current
         ? { ...current, store_name: savedProfile.store_name }
         : current);
-      setNotice('Perfil de la carnicería actualizado.');
+      setNotice('Perfil e imágenes de la carnicería actualizados.');
     } catch (requestError) {
       setError(requestError.message || 'No se pudo guardar el perfil.');
     } finally {
       setSavingProfile(false);
-    }
-  }
-
-  async function uploadStoreLogo() {
-    if (!logoFile) {
-      setError('Selecciona una imagen desde tu dispositivo.');
-      return;
-    }
-    setUploadingLogo(true);
-    setError('');
-    setNotice('');
-    try {
-      const formData = new FormData();
-      formData.append('image', logoFile);
-      const result = await requestJson('/api/v1/merchant/store/logo', {
-        method: 'POST',
-        body: formData
-      });
-      setStoreProfile(current => ({ ...current, logo_url: result.logo_url }));
-      setLogoFile(null);
-      setNotice('Imagen de la carnicería actualizada.');
-    } catch (requestError) {
-      setError(requestError.message || 'No se pudo subir la imagen.');
-    } finally {
-      setUploadingLogo(false);
     }
   }
 
@@ -423,6 +666,8 @@ export default function MerchantDashboardPage() {
         body: JSON.stringify({ hours: storeHours })
       });
       setStoreHours(savedHours);
+      setStoreHoursDirty(false);
+      setStoreProfile(current => ({ ...current, hours_are_estimates: false }));
       setNotice('Horarios de atención guardados.');
     } catch (requestError) {
       setError(requestError.message || 'No se pudieron guardar los horarios.');
@@ -432,6 +677,7 @@ export default function MerchantDashboardPage() {
   }
 
   function updateStoreHour(weekday, changes) {
+    setStoreHoursDirty(true);
     setStoreHours(current => current.map(hour => (
       hour.weekday === weekday ? { ...hour, ...changes } : hour
     )));
@@ -474,8 +720,11 @@ export default function MerchantDashboardPage() {
               </div>
             </section>
 
-            {error ? <p className="merchant-error merchant-message" role="alert">{error}</p> : null}
-            {notice ? <p className="merchant-success merchant-message" role="status">{notice}</p> : null}
+            <Toast
+              message={error || notice}
+              onDismiss={dismissToast}
+              type={error ? 'error' : 'success'}
+            />
 
             <div aria-label="Secciones del panel" className="merchant-tabs" role="tablist">
               <button
@@ -560,7 +809,10 @@ export default function MerchantDashboardPage() {
                   <label>
                     Buscar pedido, cliente o producto
                     <input
-                      onChange={event => setOrderSearch(event.target.value)}
+                      onChange={event => {
+                        setOrderSearch(event.target.value);
+                        setOrderPage(1);
+                      }}
                       placeholder="Ej. turno, nombre o corte"
                       type="search"
                       value={orderSearch}
@@ -569,7 +821,10 @@ export default function MerchantDashboardPage() {
                   <label>
                     Estado
                     <select
-                      onChange={event => setOrderStatus(event.target.value)}
+                      onChange={event => {
+                        setOrderStatus(event.target.value);
+                        setOrderPage(1);
+                      }}
                       value={orderStatus}
                     >
                       <option value="all">Todos los estados</option>
@@ -596,6 +851,7 @@ export default function MerchantDashboardPage() {
                       onClick={() => {
                         setOrderSearch('');
                         setOrderStatus('all');
+                        setOrderPage(1);
                       }}
                       type="button"
                     >
@@ -604,129 +860,204 @@ export default function MerchantDashboardPage() {
                   </div>
                 ) : (
                   <>
-                    <div className="merchant-order-list">
-                      {visibleOrders.map(order => {
-                        const nextStatus = NEXT_STATUS[order.status] || [];
-                        const primaryNext = nextStatus.find(status => status !== 'cancelado');
-                        const isExpanded = expandedOrders.has(order.id);
-                        return (
-                          <article className="merchant-order-card" key={order.id}>
-                            <div className="merchant-order-head">
-                              <div>
-                                <span className="merchant-turn-label">Turno</span>
-                                <strong className="merchant-turn">{order.turn_number || '—'}</strong>
-                              </div>
-                              <div className="merchant-order-head-actions">
-                                <span className={`merchant-status status-${order.status}`}>
-                                  {STATUS_LABELS[order.status] || order.status}
-                                </span>
-                                <button
-                                  aria-controls={`merchant-order-details-${order.id}`}
-                                  aria-expanded={isExpanded}
-                                  className="merchant-order-toggle"
-                                  onClick={() => toggleOrderDetails(order.id)}
-                                  type="button"
-                                >
-                                  {isExpanded ? 'Ocultar detalles' : 'Ver detalles'}
-                                </button>
-                              </div>
-                            </div>
-                            <div className="merchant-order-meta">
-                              <strong>{order.customer_name}</strong>
-                              <span>
-                                {new Date(order.created_at).toLocaleTimeString('es-CO', {
-                                  hour: '2-digit',
-                                  minute: '2-digit'
-                                })}
-                                {' · Total: '}
-                                {formatMoney(order.estimated_total)}
-                              </span>
-                            </div>
-                            {isExpanded ? (
-                              <div id={`merchant-order-details-${order.id}`}>
-                                <ul className="merchant-order-items">
-                                  {order.items.map((item, index) => (
-                                    <li key={`${order.id}-${index}`}>
-                                      <span>
-                                        {item.name}{item.cut ? ` · ${item.cut}` : ''}
-                                        <small>{formatOrderQuantity(item.quantity, item.unit)}</small>
+                    <div className="merchant-order-groups">
+                      {visibleOrderGroups.map(group => (
+                        <section
+                          aria-labelledby={`merchant-order-group-${group.id}`}
+                          className="merchant-order-group"
+                          key={group.id}
+                        >
+                          <div className="merchant-order-group-heading">
+                            <h3 id={`merchant-order-group-${group.id}`}>{group.label}</h3>
+                            <span>
+                              {group.orders.length} {group.orders.length === 1 ? 'turno' : 'turnos'}
+                            </span>
+                          </div>
+                          <div className="merchant-order-list">
+                            {group.orders.map(order => {
+                              const nextStatus = NEXT_STATUS[order.status] || [];
+                              const primaryNext = nextStatus.find(status => status !== 'cancelado');
+                              const isExpanded = expandedOrders.has(order.id);
+                              return (
+                                <article className="merchant-order-card" key={order.id}>
+                                  <div className="merchant-order-head">
+                                    <div>
+                                      <span className="merchant-turn-label">Turno</span>
+                                      <strong className="merchant-turn">{order.turn_number || '—'}</strong>
+                                    </div>
+                                    <div className="merchant-order-head-actions">
+                                      <span className={`merchant-status status-${order.status}`}>
+                                        {STATUS_LABELS[order.status] || order.status}
                                       </span>
-                                      <strong>{formatMoney(item.subtotal)}</strong>
-                                    </li>
-                                  ))}
-                                </ul>
-                                {order.notes ? (
-                                  <p className="merchant-order-note">
-                                    <strong>Nota:</strong> {order.notes}
-                                  </p>
-                                ) : null}
-                                <p className="merchant-payment-state">
-                                  Pago: {order.payment_status === 'pagado' ? 'Pagado' : 'Pendiente'}
-                                  {order.payment_method ? ` · ${order.payment_method}` : ''}
-                                </p>
-                                <div className="merchant-order-actions">
-                                  {primaryNext ? (
-                                    <button
-                                      className="button button-primary"
-                                      onClick={() => updateOrder(
-                                        order.id,
-                                        { status: primaryNext },
-                                        `Turno ${order.turn_number}: ${STATUS_LABELS[primaryNext].toLowerCase()}.`
-                                      )}
-                                      type="button"
-                                    >
-                                      {NEXT_LABELS[primaryNext]}
-                                    </button>
-                                  ) : null}
-                                  {nextStatus.includes('cancelado') ? (
-                                    <button
-                                      className="button button-outline"
-                                      onClick={() => updateOrder(
-                                        order.id,
-                                        { status: 'cancelado' },
-                                        `Turno ${order.turn_number} cancelado.`
-                                      )}
-                                      type="button"
-                                    >
-                                      Cancelar
-                                    </button>
-                                  ) : null}
-                                  {order.payment_status === 'pendiente' && order.status !== 'cancelado' ? (
-                                    <div className="merchant-payment-action">
-                                      <select
-                                        aria-label={`Método de pago del turno ${order.turn_number}`}
-                                        onChange={event => setPaymentMethods(current => ({
-                                          ...current,
-                                          [order.id]: event.target.value
-                                        }))}
-                                        value={paymentMethods[order.id] || 'efectivo'}
-                                      >
-                                        <option value="efectivo">Efectivo</option>
-                                        <option value="tarjeta">Tarjeta</option>
-                                        <option value="transferencia">Transferencia</option>
-                                      </select>
                                       <button
-                                        className="button button-outline"
-                                        onClick={() => updateOrder(
-                                          order.id,
-                                          {
-                                            mark_paid: true,
-                                            payment_method: paymentMethods[order.id] || 'efectivo'
-                                          },
-                                          `Pago registrado para el turno ${order.turn_number}.`
-                                        )}
+                                        aria-controls={`merchant-order-details-${order.id}`}
+                                        aria-expanded={isExpanded}
+                                        className="merchant-order-toggle"
+                                        onClick={() => toggleOrderDetails(order.id)}
                                         type="button"
                                       >
-                                        Registrar pago
+                                        {isExpanded ? 'Ocultar detalles' : 'Ver detalles'}
                                       </button>
                                     </div>
+                                  </div>
+                                  <div className="merchant-order-meta">
+                                    <strong>{order.customer_name}</strong>
+                                    <span>
+                                      {new Date(order.created_at).toLocaleTimeString('es-CO', {
+                                        hour: '2-digit',
+                                        minute: '2-digit'
+                                      })}
+                                      {' · Total: '}
+                                      {formatMoney(order.estimated_total)}
+                                    </span>
+                                  </div>
+                                  {isExpanded ? (
+                                    <div id={`merchant-order-details-${order.id}`}>
+                                      <ul className="merchant-order-items">
+                                        {order.items.map((item, index) => (
+                                          <li key={`${order.id}-${index}`}>
+                                            <span>
+                                              {item.name}{item.cut ? ` · ${item.cut}` : ''}
+                                              <small>{formatOrderQuantity(item.quantity, item.unit)}</small>
+                                            </span>
+                                            <strong>{formatMoney(item.subtotal)}</strong>
+                                          </li>
+                                        ))}
+                                      </ul>
+                                      {order.notes ? (
+                                        <p className="merchant-order-note">
+                                          <strong>Nota:</strong> {order.notes}
+                                        </p>
+                                      ) : null}
+                                      {order.cancellation_reason ? (
+                                        <p className="merchant-order-note">
+                                          <strong>Motivo de cancelación:</strong> {order.cancellation_reason}
+                                        </p>
+                                      ) : null}
+                                      <p className="merchant-payment-state">
+                                        Pago: {order.payment_status === 'pagado' ? 'Pagado' : 'Pendiente'}
+                                        {order.payment_method ? ` · ${order.payment_method}` : ''}
+                                      </p>
+                                      {order.payment_proof_url ? (
+                                        <a
+                                          className="merchant-payment-proof"
+                                          href={resolveApiResource(order.payment_proof_url)}
+                                          rel="noreferrer"
+                                          target="_blank"
+                                        >
+                                          <img
+                                            alt={`Soporte del pago del turno ${order.turn_number}`}
+                                            src={resolveApiResource(order.payment_proof_url)}
+                                          />
+                                          Ver soporte adjunto
+                                        </a>
+                                      ) : null}
+                                      <div className="merchant-order-actions">
+                                        {primaryNext ? (
+                                          <button
+                                            className="button button-primary"
+                                            onClick={() => updateOrder(
+                                              order.id,
+                                              { status: primaryNext },
+                                              `Turno ${order.turn_number}: ${STATUS_LABELS[primaryNext].toLowerCase()}.`
+                                            )}
+                                            type="button"
+                                          >
+                                            {NEXT_LABELS[primaryNext]}
+                                          </button>
+                                        ) : null}
+                                        {nextStatus.includes('cancelado') ? (
+                                          <button
+                                            className="button button-outline"
+                                            onClick={() => updateOrder(
+                                              order.id,
+                                              { status: 'cancelado' },
+                                              `Turno ${order.turn_number} cancelado.`
+                                            )}
+                                            type="button"
+                                          >
+                                            Cancelar
+                                          </button>
+                                        ) : null}
+                                        {order.payment_status === 'pendiente' && order.status !== 'cancelado' ? (
+                                          <div className="merchant-payment-action">
+                                            <div className="merchant-payment-fields">
+                                              <select
+                                                aria-label={`Método de pago del turno ${order.turn_number}`}
+                                                onChange={event => setPaymentMethods(current => ({
+                                                  ...current,
+                                                  [order.id]: event.target.value
+                                                }))}
+                                                value={paymentMethods[order.id] || 'efectivo'}
+                                              >
+                                                <option value="efectivo">Efectivo</option>
+                                                <option value="tarjeta">Tarjeta</option>
+                                                <option value="transferencia">Transferencia</option>
+                                              </select>
+                                              <label className="merchant-payment-proof-input">
+                                                Adjuntar soporte (opcional)
+                                                <input
+                                                  accept="image/jpeg,image/png,image/webp"
+                                                  aria-label={`Adjuntar soporte de pago del turno ${order.turn_number}`}
+                                                  onChange={event => setPaymentProofFiles(current => ({
+                                                    ...current,
+                                                    [order.id]: event.target.files?.[0] || null
+                                                  }))}
+                                                  type="file"
+                                                />
+                                                <small>
+                                                  {paymentProofFiles[order.id]?.name || 'JPG, PNG o WebP · Máximo 5 MB'}
+                                                </small>
+                                              </label>
+                                            </div>
+                                            <button
+                                              className="button button-outline"
+                                              disabled={savingPaymentOrders.has(order.id)}
+                                              onClick={() => registerOrderPayment(order)}
+                                              type="button"
+                                            >
+                                              {savingPaymentOrders.has(order.id) ? 'Guardando…' : 'Registrar pago'}
+                                            </button>
+                                          </div>
+                                        ) : null}
+                                        {order.payment_status === 'pagado' ? (
+                                          <div className="merchant-payment-action">
+                                            <label className="merchant-payment-proof-input">
+                                              {order.payment_proof_url
+                                                ? 'Reemplazar soporte de pago'
+                                                : 'Adjuntar soporte de pago'}
+                                              <input
+                                                accept="image/jpeg,image/png,image/webp"
+                                                aria-label={`Adjuntar soporte de pago del turno ${order.turn_number}`}
+                                                onChange={event => setPaymentProofFiles(current => ({
+                                                  ...current,
+                                                  [order.id]: event.target.files?.[0] || null
+                                                }))}
+                                                type="file"
+                                              />
+                                              <small>
+                                                {paymentProofFiles[order.id]?.name || 'JPG, PNG o WebP · Máximo 5 MB'}
+                                              </small>
+                                            </label>
+                                            <button
+                                              className="button button-outline"
+                                              disabled={!paymentProofFiles[order.id] || savingPaymentOrders.has(order.id)}
+                                              onClick={() => attachOrderPaymentProof(order)}
+                                              type="button"
+                                            >
+                                              {savingPaymentOrders.has(order.id) ? 'Guardando…' : 'Guardar soporte'}
+                                            </button>
+                                          </div>
+                                        ) : null}
+                                      </div>
+                                    </div>
                                   ) : null}
-                                </div>
-                              </div>
-                            ) : null}
-                          </article>
-                        );
-                      })}
+                                </article>
+                              );
+                            })}
+                          </div>
+                        </section>
+                      ))}
                     </div>
                     {totalOrderPages > 1 ? (
                       <nav aria-label="Paginación de pedidos" className="merchant-pagination">
@@ -767,9 +1098,22 @@ export default function MerchantDashboardPage() {
                     Actualizar
                   </button>
                 </div>
-                <form className="merchant-product-form" onSubmit={saveProduct}>
-                  <h3>{editingProduct ? 'Editar producto' : 'Agregar producto'}</h3>
-                  <div className="merchant-product-fields">
+                <div className="merchant-product-form">
+                  <div className="merchant-product-form-heading">
+                    <h3>{editingProduct ? 'Editar producto' : 'Agregar producto'}</h3>
+                    <button
+                      aria-controls="merchant-product-entry"
+                      aria-expanded={productFormExpanded}
+                      className="button button-outline"
+                      onClick={() => setProductFormExpanded(expanded => !expanded)}
+                      type="button"
+                    >
+                      {productFormExpanded ? 'Ocultar' : 'Mostrar'}
+                    </button>
+                  </div>
+                  <div hidden={!productFormExpanded} id="merchant-product-entry">
+                    <form className="merchant-product-entry" onSubmit={saveProduct}>
+                      <div className="merchant-product-fields">
                     <label>
                       Nombre
                       <input
@@ -841,53 +1185,134 @@ export default function MerchantDashboardPage() {
                         value={productForm.image_url}
                       />
                     </label>
+                      </div>
+                      <label className="merchant-checkbox">
+                        <input
+                          checked={productForm.active}
+                          onChange={event => setProductForm(current => ({ ...current, active: event.target.checked }))}
+                          type="checkbox"
+                        />
+                        Producto visible en el catálogo
+                      </label>
+                      <div className="merchant-form-actions">
+                        <button className="button button-primary" disabled={savingProduct} type="submit">
+                          {savingProduct ? 'Guardando…' : editingProduct ? 'Guardar cambios' : 'Agregar al catálogo'}
+                        </button>
+                        {editingProduct ? (
+                          <button className="button button-outline" onClick={cancelProductEdit} type="button">
+                            Cancelar edición
+                          </button>
+                        ) : null}
+                      </div>
+                    </form>
                   </div>
-                  <label className="merchant-checkbox">
-                    <input
-                      checked={productForm.active}
-                      onChange={event => setProductForm(current => ({ ...current, active: event.target.checked }))}
-                      type="checkbox"
-                    />
-                    Producto visible en el catálogo
-                  </label>
-                  <div className="merchant-form-actions">
-                    <button className="button button-primary" disabled={savingProduct} type="submit">
-                      {savingProduct ? 'Guardando…' : editingProduct ? 'Guardar cambios' : 'Agregar al catálogo'}
-                    </button>
-                    {editingProduct ? (
-                      <button className="button button-outline" onClick={cancelProductEdit} type="button">
-                        Cancelar edición
-                      </button>
-                    ) : null}
-                  </div>
-                </form>
+                </div>
                 {products.length === 0 ? (
                   <p className="merchant-empty">Todavía no hay productos en tu catálogo.</p>
                 ) : (
-                  <div className="merchant-product-list">
-                    {products.map(product => (
-                      <article className="merchant-product-card" key={product.id}>
-                        <div>
-                          <span className="merchant-product-category">{product.category}</span>
-                          <h3>{product.name}</h3>
-                          {product.cut ? <p>{product.cut}</p> : null}
-                          <p>{formatMoney(product.price)} por {product.unit} · Stock: {formatQuantity(Number(product.stock))}</p>
-                        </div>
-                        <div className="merchant-product-actions">
-                          <span className={product.active ? 'merchant-active' : 'merchant-inactive'}>
-                            {product.active ? 'Publicado' : 'Oculto'}
-                          </span>
-                          <button
-                            className="button button-outline"
-                            onClick={() => editProduct(product)}
-                            type="button"
+                  <>
+                    <div className="merchant-catalog-toolbar">
+                      <div className="merchant-catalog-filters">
+                        <label>
+                          Buscar carne o corte
+                          <input
+                            onChange={event => {
+                              setProductSearch(event.target.value);
+                              setProductPage(1);
+                            }}
+                            placeholder="Ej. res, costilla, lomo"
+                            type="search"
+                            value={productSearch}
+                          />
+                        </label>
+                        <label>
+                          Tipo de carne
+                          <select
+                            onChange={event => {
+                              setProductCategory(event.target.value);
+                              setProductPage(1);
+                            }}
+                            value={productCategory}
                           >
-                            Editar
-                          </button>
-                        </div>
-                      </article>
-                    ))}
-                  </div>
+                            <option value="all">Todas las carnes</option>
+                            {categories.map(category => (
+                              <option key={category.id} value={category.id}>{category.name}</option>
+                            ))}
+                          </select>
+                        </label>
+                        <label>
+                          Visibilidad
+                          <select
+                            onChange={event => {
+                              setProductVisibility(event.target.value);
+                              setProductPage(1);
+                            }}
+                            value={productVisibility}
+                          >
+                            <option value="all">Todos</option>
+                            <option value="published">Publicados</option>
+                            <option value="hidden">Ocultos</option>
+                          </select>
+                        </label>
+                      </div>
+                      <p aria-live="polite" className="merchant-catalog-count">
+                        {filteredProducts.length === 1
+                          ? '1 producto'
+                          : `${filteredProducts.length} productos`}
+                      </p>
+                    </div>
+                    {visibleProducts.length === 0 ? (
+                      <p className="merchant-empty">No hay productos que coincidan con esos filtros.</p>
+                    ) : (
+                      <div className="merchant-product-list">
+                        {visibleProducts.map(product => (
+                          <article className="merchant-product-card" key={product.id}>
+                            <div>
+                              <span className="merchant-product-category">{product.category}</span>
+                              <h3>{product.name}</h3>
+                              {product.cut ? <p>{product.cut}</p> : null}
+                              <p>{formatMoney(product.price)} por {product.unit} · Stock: {formatQuantity(Number(product.stock))}</p>
+                            </div>
+                            <div className="merchant-product-actions">
+                              <span className={product.active ? 'merchant-active' : 'merchant-inactive'}>
+                                {product.active ? 'Publicado' : 'Oculto'}
+                              </span>
+                              <button
+                                className="button button-outline"
+                                onClick={() => editProduct(product)}
+                                type="button"
+                              >
+                                Editar
+                              </button>
+                            </div>
+                          </article>
+                        ))}
+                      </div>
+                    )}
+                    {totalProductPages > 1 ? (
+                      <nav aria-label="Paginación del catálogo" className="merchant-pagination">
+                        <button
+                          className="button button-outline"
+                          disabled={visibleProductPage === 1}
+                          onClick={() => setProductPage(visibleProductPage - 1)}
+                          type="button"
+                        >
+                          Anterior
+                        </button>
+                        <span>
+                          Página {visibleProductPage} de {totalProductPages}
+                        </span>
+                        <button
+                          className="button button-outline"
+                          disabled={visibleProductPage === totalProductPages}
+                          onClick={() => setProductPage(visibleProductPage + 1)}
+                          type="button"
+                        >
+                          Siguiente
+                        </button>
+                      </nav>
+                    ) : null}
+                  </>
                 )}
               </section>
             ) : section === 'location' ? (
@@ -899,15 +1324,49 @@ export default function MerchantDashboardPage() {
                   </div>
                 </div>
                 <p className="merchant-empty">
-                  Guarda la ubicación desde el local para que tus clientes puedan verla en el mapa y calcular la distancia.
+                  La dirección y las coordenadas guardadas se muestran aquí. Tus clientes las usan para encontrar la tienda y calcular la distancia.
                 </p>
+                <div className="merchant-location-card">
+                  <div>
+                    <p className="eyebrow">DIRECCIÓN DEL LOCAL</p>
+                    <strong>{storeProfile.address || 'Dirección pendiente'}</strong>
+                    <p>
+                      {[storeProfile.locality, storeProfile.city, storeProfile.department]
+                        .filter(Boolean)
+                        .join(', ') || 'Completa la ubicación desde Perfil de la carnicería.'}
+                    </p>
+                  </div>
+                  <div>
+                    <p className="eyebrow">UBICACIÓN EN EL MAPA</p>
+                    {hasSavedLocation ? (
+                      <>
+                        <p>
+                          {Number(storeProfile.latitude).toFixed(6)}, {Number(storeProfile.longitude).toFixed(6)}
+                        </p>
+                        <a
+                          href={`https://www.openstreetmap.org/?mlat=${storeProfile.latitude}&mlon=${storeProfile.longitude}#map=16/${storeProfile.latitude}/${storeProfile.longitude}`}
+                          rel="noreferrer"
+                          target="_blank"
+                        >
+                          Ver ubicación en el mapa
+                        </a>
+                      </>
+                    ) : (
+                      <p>Aún no hay coordenadas guardadas para esta tienda.</p>
+                    )}
+                  </div>
+                </div>
                 <button
                   className="button button-primary"
                   disabled={savingLocation}
                   onClick={saveCurrentStoreLocation}
                   type="button"
                 >
-                  {savingLocation ? 'Guardando ubicación…' : 'Usar ubicación actual del local'}
+                  {savingLocation
+                    ? 'Guardando ubicación…'
+                    : hasSavedLocation
+                      ? 'Actualizar ubicación desde el local'
+                      : 'Usar ubicación actual del local'}
                 </button>
               </section>
             ) : section === 'profile' ? (
@@ -919,34 +1378,71 @@ export default function MerchantDashboardPage() {
                   </div>
                 </div>
                 <form className="merchant-product-form" onSubmit={saveStoreProfile}>
-                  <div className="merchant-store-logo">
-                    {logoPreview ? (
-                      <img alt={`Logo de ${storeProfile.store_name}`} src={logoPreview} />
-                    ) : (
-                      <div className="merchant-store-logo-placeholder">Sin imagen</div>
-                    )}
-                    <div className="merchant-store-logo-controls">
-                      <label className="merchant-logo-picker">
-                        Seleccionar imagen
-                        <input
-                          accept="image/jpeg,image/png,image/webp"
-                          onChange={event => {
-                            setLogoFile(event.target.files?.[0] || null);
-                            event.target.value = '';
-                          }}
-                          type="file"
-                        />
-                      </label>
-                      <button
-                        className="button button-outline"
-                        disabled={!logoFile || uploadingLogo}
-                        onClick={uploadStoreLogo}
-                        type="button"
-                      >
-                        {uploadingLogo ? 'Subiendo…' : 'Subir imagen'}
-                      </button>
-                      <small>JPG, PNG o WebP · máximo 5 MB</small>
-                    </div>
+                  <div className="merchant-store-media">
+                    <section className="merchant-store-media-card" aria-label="Foto de perfil">
+                      <h3>Foto de perfil</h3>
+                      <div className="merchant-store-logo">
+                        {logoPreview ? (
+                          <img alt={`Foto de perfil de ${storeProfile.store_name}`} src={logoPreview} />
+                        ) : (
+                          <div className="merchant-store-logo-placeholder">Sin imagen</div>
+                        )}
+                        <div className="merchant-store-logo-controls">
+                          <label className="merchant-logo-picker">
+                            Seleccionar foto
+                            <input
+                              accept="image/jpeg,image/png,image/webp"
+                              onChange={event => {
+                                setLogoFile(event.target.files?.[0] || null);
+                                event.target.value = '';
+                              }}
+                              disabled={savingProfile}
+                              type="file"
+                            />
+                          </label>
+                          <small>JPG, PNG o WebP · máximo 5 MB. Se guarda con el perfil.</small>
+                        </div>
+                      </div>
+                    </section>
+                    <section className="merchant-store-media-card" aria-label="Banner de la tienda">
+                      <h3>Banner del catálogo</h3>
+                      <div className="merchant-store-banner-content">
+                        {bannerPreview ? (
+                          <img
+                            alt={`Banner de ${storeProfile.store_name}`}
+                            className="merchant-store-banner-preview"
+                            src={bannerPreview}
+                          />
+                        ) : (
+                          <div className="merchant-store-banner-placeholder">Sin banner</div>
+                        )}
+                        <div className="merchant-store-logo-controls">
+                          <label className="merchant-logo-picker">
+                            Seleccionar banner
+                            <input
+                              accept="image/jpeg,image/png,image/webp"
+                              onChange={event => {
+                                setBannerFile(event.target.files?.[0] || null);
+                                event.target.value = '';
+                              }}
+                              disabled={savingProfile}
+                              type="file"
+                            />
+                          </label>
+                          <small>JPG, PNG o WebP · máximo 5 MB. Se guarda con el perfil.</small>
+                        </div>
+                      </div>
+                    </section>
+                  </div>
+                  <div className="merchant-store-preview">
+                    <p className="eyebrow">VISTA PREVIA DEL CATÁLOGO</p>
+                    <StoreHero
+                      bannerUrl={bannerPreview}
+                      description={storeProfile.description}
+                      logoUrl={logoPreview}
+                      slogan={storeProfile.slogan}
+                      titleAs="h2"
+                    />
                   </div>
                   <div className="merchant-product-fields">
                     <label>
@@ -959,6 +1455,18 @@ export default function MerchantDashboardPage() {
                         }))}
                         required
                         value={storeProfile.store_name}
+                      />
+                    </label>
+                    <label className="merchant-field-wide">
+                      Lema del catálogo
+                      <input
+                        maxLength={160}
+                        onChange={event => setStoreProfile(current => ({
+                          ...current,
+                          slogan: event.target.value
+                        }))}
+                        placeholder="Tu próximo corte empieza aquí."
+                        value={storeProfile.slogan}
                       />
                     </label>
                     <label className="merchant-field-wide">
@@ -1024,7 +1532,7 @@ export default function MerchantDashboardPage() {
                   </div>
                   <div className="merchant-form-actions">
                     <button className="button button-primary" disabled={savingProfile} type="submit">
-                      {savingProfile ? 'Guardando…' : 'Guardar perfil'}
+                      {savingProfile ? 'Guardando…' : 'Guardar perfil y cambios'}
                     </button>
                   </div>
                 </form>

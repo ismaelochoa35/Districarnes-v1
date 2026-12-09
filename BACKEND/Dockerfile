@@ -14,7 +14,7 @@ WORKDIR /app
 COPY --from=uv /uv /uvx /bin/
 
 RUN groupadd --system api && useradd --system --gid api --create-home api
-RUN mkdir -p /app/media && chown api:api /app/media
+RUN mkdir -p /app/media /app/private-media && chown api:api /app/media /app/private-media
 
 COPY pyproject.toml uv.lock ./
 RUN uv sync --frozen --no-dev --no-install-project

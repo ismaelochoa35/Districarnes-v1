@@ -56,6 +56,7 @@ class MerchantStoreLocationUpdate(BaseModel):
 
 class MerchantStoreProfileUpdate(BaseModel):
     store_name: str = Field(min_length=2, max_length=120)
+    slogan: str | None = Field(default=None, max_length=160)
     description: str | None = Field(default=None, max_length=500)
     address: str = Field(min_length=3, max_length=200)
     locality: str = Field(min_length=2, max_length=100)
@@ -70,16 +71,20 @@ class MerchantStoreProfileUpdate(BaseModel):
             raise ValueError("Completa este campo")
         return value
 
-    @field_validator("description")
+    @field_validator("slogan", "description")
     @classmethod
-    def trim_profile_description(cls, value: str | None):
+    def trim_optional_profile_text(cls, value: str | None):
         if value is None:
             return None
         return value.strip() or None
 
 
 class MerchantStoreProfile(MerchantStoreProfileUpdate):
+    latitude: Decimal | None = None
+    longitude: Decimal | None = None
+    hours_are_estimates: bool = False
     logo_url: str | None
+    banner_url: str | None
 
 
 class MerchantStoreHour(BaseModel):
@@ -121,6 +126,10 @@ class MerchantStoreHoursUpdate(BaseModel):
 
 class MerchantStoreLogo(BaseModel):
     logo_url: str
+
+
+class MerchantStoreBanner(BaseModel):
+    banner_url: str
 
 
 class MerchantVerificationCode(BaseModel):
@@ -230,17 +239,19 @@ class MerchantOrder(BaseModel):
     turn_date: date | None
     customer_name: str
     notes: str | None
+    cancellation_reason: str | None = None
     status: str
     payment_status: str
     payment_method: str | None
     estimated_total: Decimal
     created_at: datetime
+    payment_proof_url: str | None = None
     items: list[MerchantOrderItem] = Field(default_factory=list)
 
 
 class MerchantOrderUpdate(BaseModel):
     status: Literal[
-        "recibido", "confirmado", "preparando", "listo", "entregado", "cancelado"
+        "recibido", "confirmado", "preparando", "entregado", "cancelado"
     ] | None = None
     mark_paid: bool = False
     payment_method: Literal["efectivo", "tarjeta", "transferencia"] | None = None

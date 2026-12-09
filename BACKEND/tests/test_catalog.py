@@ -20,7 +20,15 @@ class FakeCursor:
 
     def fetchone(self):
         if self.store_exists:
-            return {"id": 1, "slug": "districarnes-imo", "name": "Districarnes IMO"}
+            return {
+                "id": 1,
+                "slug": "districarnes-imo",
+                "name": "Districarnes IMO",
+                "slogan": "Carnes que se disfrutan",
+                "description": "Carnicería local",
+                "logo_url": "/media/store-logos/profile.webp",
+                "banner_url": "/media/store-banners/banner.webp",
+            }
         return None
 
     def fetchall(self):
@@ -28,6 +36,7 @@ class FakeCursor:
             return [{
                 "slug": "districarnes-imo",
                 "name": "Districarnes IMO",
+                "slogan": None,
                 "description": "Carnicería local",
                 "address": "Calle 1",
                 "locality": "Usaquén",
@@ -36,6 +45,8 @@ class FakeCursor:
                 "latitude": None,
                 "longitude": None,
                 "logo_url": None,
+                "banner_url": None,
+                "hours_are_estimates": 1,
                 "created_at": None,
                 "categories": "Res|Cerdo",
                 "weekday": 1,
@@ -88,6 +99,7 @@ class CatalogRouteTests(unittest.TestCase):
             [{
                 "slug": "districarnes-imo",
                 "name": "Districarnes IMO",
+                "slogan": None,
                 "description": "Carnicería local",
                 "address": "Calle 1",
                 "locality": "Usaquén",
@@ -96,6 +108,8 @@ class CatalogRouteTests(unittest.TestCase):
                 "latitude": None,
                 "longitude": None,
                 "logo_url": None,
+                "banner_url": None,
+                "hours_are_estimates": True,
                 "created_at": None,
                 "categories": ["Res", "Cerdo"],
                 "hours": [{
@@ -109,6 +123,7 @@ class CatalogRouteTests(unittest.TestCase):
         query, parameters = connection.fake_cursor.queries[0]
         self.assertIn("t.estado = 'activa'", query)
         self.assertIn("t.localidad", query)
+        self.assertIn("t.horarios_aproximados AS hours_are_estimates", query)
         self.assertEqual(parameters, (None, None, None, None, None))
         self.assertTrue(connection.closed)
 
@@ -146,6 +161,10 @@ class CatalogRouteTests(unittest.TestCase):
             result = read_catalog("districarnes-imo")
 
         self.assertEqual(result["store"]["slug"], "districarnes-imo")
+        self.assertEqual(result["store"]["slogan"], "Carnes que se disfrutan")
+        self.assertEqual(result["store"]["description"], "Carnicería local")
+        self.assertEqual(result["store"]["logo_url"], "/media/store-logos/profile.webp")
+        self.assertEqual(result["store"]["banner_url"], "/media/store-banners/banner.webp")
         self.assertEqual(result["categories"][0]["name"], "Res")
         self.assertEqual(result["products"][0]["name"], "Punta de Anca")
         self.assertIn("p.tienda_id = %s", connection.fake_cursor.queries[2][0])

@@ -1,4 +1,5 @@
 import asyncio
+from decimal import Decimal
 import hashlib
 import io
 from pathlib import Path
@@ -17,10 +18,17 @@ from app.api.routes.merchant import (
     reset_merchant_password,
     require_completed_password_change,
     normalize_store_logo,
+    normalize_store_banner,
+    normalize_payment_proof,
+    attach_merchant_order_payment_proof,
+    register_merchant_order_payment,
+    read_store_profile,
     update_store_hours,
     update_merchant_order,
+    update_store_profile,
     update_store_location,
     upload_store_logo,
+    upload_store_banner,
 )
 from app.auth import hash_password, verify_password
 from app.schemas.merchant import (
@@ -33,6 +41,7 @@ from app.schemas.merchant import (
     MerchantStoreHour,
     MerchantStoreHoursUpdate,
     MerchantStoreLocationUpdate,
+    MerchantStoreProfileUpdate,
     MerchantVerificationCode,
 )
 
@@ -262,6 +271,9 @@ class MerchantLoginTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             MerchantOrderUpdate(mark_paid=True)
 
+        with self.assertRaises(ValueError):
+            MerchantOrderUpdate(status="listo")
+
         update = MerchantOrderUpdate(
             mark_paid=True,
             payment_method="efectivo",
@@ -489,23 +501,44 @@ class MerchantLoginTests(unittest.TestCase):
 
 class MerchantOrderUpdateTests(unittest.TestCase):
     class OrderCursor:
-        def __init__(self, status):
+        def __init__(self, status, stock=Decimal("5"), has_reservation=True):
             self.status = status
+            self.stock = stock
+            self.has_reservation = has_reservation
+            self.query = ""
             self.queries = []
             self.rowcount = 1
 
         def execute(self, query, parameters=None):
+            self.query = query
             self.queries.append((query, parameters))
 
         def fetchone(self):
+            if "FROM movimientos_inventario" in self.query:
+                return {"id": 15} if self.has_reservation else None
             return {"status": self.status, "payment_status": "pendiente"}
+
+        def fetchall(self):
+            if "FROM detalle_pedido" in self.query:
+                return [{
+                    "product_id": 25,
+                    "product_name": "Punta de anca",
+                    "quantity": Decimal("1.000"),
+                }]
+            if "FROM productos" in self.query and "FOR UPDATE" in self.query:
+                return [{"id": 25, "stock": self.stock}]
+            return []
 
         def close(self):
             pass
 
     class OrderConnection:
-        def __init__(self, status):
-            self.fake_cursor = MerchantOrderUpdateTests.OrderCursor(status)
+        def __init__(self, status, stock=Decimal("5"), has_reservation=True):
+            self.fake_cursor = MerchantOrderUpdateTests.OrderCursor(
+                status,
+                stock,
+                has_reservation,
+            )
             self.committed = False
             self.rolled_back = False
 
@@ -543,6 +576,61 @@ class MerchantOrderUpdateTests(unittest.TestCase):
         self.assertTrue(
             any("INSERT INTO historial_pedido" in query for query, _ in connection.fake_cursor.queries)
         )
+        self.assertTrue(
+            any("'reserva'" in query for query, _ in connection.fake_cursor.queries)
+        )
+        stock_update = next(
+            values
+            for query, values in connection.fake_cursor.queries
+            if "UPDATE productos" in query
+        )
+        self.assertEqual(stock_update[0], Decimal("4.000"))
+
+    def test_confirming_order_without_stock_does_not_change_its_status(self):
+        connection = self.OrderConnection("recibido", stock=Decimal("0.5"))
+
+        with patch(
+            "app.api.routes.merchant.get_connection",
+            return_value=connection,
+        ):
+            with self.assertRaises(HTTPException) as error:
+                update_merchant_order(
+                    42,
+                    MerchantOrderUpdate(status="confirmado"),
+                    {"id": 8, "store_id": 1},
+                )
+
+        self.assertEqual(error.exception.status_code, 409)
+        self.assertTrue(connection.rolled_back)
+        self.assertFalse(any(
+            query.lstrip().startswith("UPDATE pedidos")
+            for query, _ in connection.fake_cursor.queries
+        ))
+
+    def test_cancelling_unpaid_reserved_order_releases_stock(self):
+        connection = self.OrderConnection("confirmado", stock=Decimal("4"))
+
+        with patch(
+            "app.api.routes.merchant.get_connection",
+            return_value=connection,
+        ):
+            result = update_merchant_order(
+                42,
+                MerchantOrderUpdate(status="cancelado"),
+                {"id": 8, "store_id": 1},
+            )
+
+        self.assertEqual(result["status"], "cancelado")
+        self.assertTrue(connection.committed)
+        self.assertTrue(
+            any("'liberacion'" in query for query, _ in connection.fake_cursor.queries)
+        )
+        stock_update = next(
+            values
+            for query, values in connection.fake_cursor.queries
+            if "UPDATE productos" in query
+        )
+        self.assertEqual(stock_update[0], Decimal("5.000"))
 
     def test_invalid_order_status_transition_is_rejected(self):
         connection = self.OrderConnection("recibido")
@@ -589,6 +677,169 @@ class MerchantOrderUpdateTests(unittest.TestCase):
         self.assertTrue(connection.rolled_back)
 
 
+class MerchantOrderPaymentTests(unittest.TestCase):
+    class PaymentCursor:
+        def __init__(
+            self,
+            payment_status="pendiente",
+            status="preparando",
+            payment_proof_file=None,
+        ):
+            self.payment_status = payment_status
+            self.status = status
+            self.payment_proof_file = payment_proof_file
+            self.queries = []
+
+        def execute(self, query, parameters=None):
+            self.queries.append((query, parameters))
+
+        def fetchone(self):
+            return {
+                "status": self.status,
+                "payment_status": self.payment_status,
+                "tracking_code": "a1b2c3d4-e5f6-4789-8abc-0123456789ab",
+                "payment_proof_file": self.payment_proof_file,
+            }
+
+        def close(self):
+            pass
+
+    class PaymentConnection:
+        def __init__(self, payment_status="pendiente", status="preparando", proof_file=None):
+            self.fake_cursor = MerchantOrderPaymentTests.PaymentCursor(
+                payment_status,
+                status,
+                proof_file,
+            )
+            self.committed = False
+            self.rolled_back = False
+            self.closed = False
+
+        def start_transaction(self):
+            pass
+
+        def cursor(self, dictionary=False):
+            return self.fake_cursor
+
+        def commit(self):
+            self.committed = True
+
+        def rollback(self):
+            self.rolled_back = True
+
+        def close(self):
+            self.closed = True
+
+    def create_png(self):
+        image_buffer = io.BytesIO()
+        Image.new("RGB", (8, 6), color=(150, 40, 35)).save(image_buffer, format="PNG")
+        return image_buffer.getvalue()
+
+    def test_payment_and_private_proof_are_saved_together(self):
+        uploaded_file = MerchantStoreSettingsTests.Upload(self.create_png())
+        connection = self.PaymentConnection()
+        merchant = {
+            "store_id": 42,
+            "store_slug": "carniceria-demo",
+            "must_change_password": False,
+        }
+
+        with TemporaryDirectory() as directory:
+            with (
+                patch("app.api.routes.merchant.PAYMENT_PROOF_DIRECTORY", Path(directory)),
+                patch("app.api.routes.merchant.get_connection", return_value=connection),
+            ):
+                result = asyncio.run(
+                    register_merchant_order_payment(
+                        123,
+                        "transferencia",
+                        uploaded_file,
+                        merchant,
+                    )
+                )
+                saved_image = Path(directory) / next(
+                    values[1]
+                    for query, values in connection.fake_cursor.queries
+                    if "SET estado_pago = 'pagado'" in query
+                )
+
+            self.assertTrue(saved_image.is_file())
+            with Image.open(saved_image) as stored_image:
+                self.assertEqual(stored_image.format, "WEBP")
+            self.assertTrue(result["payment_proof_url"].startswith(
+                "/api/v1/stores/carniceria-demo/orders/"
+            ))
+            self.assertTrue(connection.committed)
+            self.assertFalse(connection.rolled_back)
+            self.assertTrue(uploaded_file.closed)
+
+    def test_payment_proof_rejects_invalid_image_before_database_access(self):
+        uploaded_file = MerchantStoreSettingsTests.Upload(b"not an image")
+        with patch("app.api.routes.merchant.get_connection") as get_connection:
+            with self.assertRaises(HTTPException) as error:
+                asyncio.run(
+                    register_merchant_order_payment(
+                        123,
+                        "transferencia",
+                        uploaded_file,
+                        {
+                            "store_id": 42,
+                            "store_slug": "carniceria-demo",
+                            "must_change_password": False,
+                        },
+                    )
+                )
+
+        self.assertEqual(error.exception.status_code, 400)
+        get_connection.assert_not_called()
+        self.assertTrue(uploaded_file.closed)
+
+    def test_payment_proof_normalization_rejects_unsupported_image(self):
+        with self.assertRaises(HTTPException) as error:
+            normalize_payment_proof(b"not an image")
+
+        self.assertEqual(error.exception.status_code, 400)
+
+    def test_paid_order_can_attach_or_replace_its_payment_proof(self):
+        uploaded_file = MerchantStoreSettingsTests.Upload(self.create_png())
+        old_filename = "0123456789abcdef0123456789abcdef.webp"
+        connection = self.PaymentConnection(
+            payment_status="pagado",
+            status="entregado",
+            proof_file=old_filename,
+        )
+        merchant = {
+            "store_id": 42,
+            "store_slug": "carniceria-demo",
+            "must_change_password": False,
+        }
+
+        with TemporaryDirectory() as directory:
+            old_path = Path(directory) / old_filename
+            old_path.write_bytes(b"old proof")
+            with (
+                patch("app.api.routes.merchant.PAYMENT_PROOF_DIRECTORY", Path(directory)),
+                patch("app.api.routes.merchant.get_connection", return_value=connection),
+            ):
+                result = asyncio.run(
+                    attach_merchant_order_payment_proof(
+                        123,
+                        uploaded_file,
+                        merchant,
+                    )
+                )
+                update_query, update_values = connection.fake_cursor.queries[-1]
+                saved_path = Path(directory) / update_values[0]
+
+            self.assertTrue(saved_path.is_file())
+            self.assertFalse(old_path.exists())
+            self.assertEqual(update_query.strip().splitlines()[1].strip(), "SET comprobante_pago = %s")
+            self.assertTrue(result["payment_proof_url"].endswith("/payment-proof"))
+            self.assertTrue(connection.committed)
+            self.assertFalse(connection.rolled_back)
+            self.assertTrue(uploaded_file.closed)
+
+
 class MerchantStoreSettingsTests(unittest.TestCase):
     class Upload:
         def __init__(self, content):
@@ -605,6 +856,74 @@ class MerchantStoreSettingsTests(unittest.TestCase):
         image_buffer = io.BytesIO()
         Image.new("RGB", (8, 6), color=(150, 40, 35)).save(image_buffer, format="PNG")
         return image_buffer.getvalue()
+
+    def test_store_profile_saves_and_returns_slogan(self):
+        profile = MerchantStoreProfileUpdate(
+            store_name="Carnes del Barrio",
+            slogan="Calidad para compartir",
+            description="Cortes frescos todos los días",
+            address="Calle 10 # 20-30",
+            locality="Usaquén",
+            city="Bogotá",
+            department="Cundinamarca",
+        )
+        connection = FakeConnection({})
+        cursor = FakeCursor({})
+        cursor.fetchone = lambda: {
+            "store_name": profile.store_name,
+            "slogan": profile.slogan,
+            "description": profile.description,
+            "address": profile.address,
+            "locality": profile.locality,
+            "city": profile.city,
+            "department": profile.department,
+            "logo_url": None,
+            "banner_url": None,
+        }
+        connection.fake_cursor = cursor
+
+        with patch(
+            "app.api.routes.merchant.get_connection",
+            return_value=connection,
+        ):
+            result = update_store_profile(
+                profile,
+                {"store_id": 42, "must_change_password": False},
+            )
+
+        self.assertIn("eslogan = %s", cursor.executed[0][0])
+        self.assertEqual(cursor.executed[0][1][1], "Calidad para compartir")
+        self.assertEqual(result["slogan"], "Calidad para compartir")
+        self.assertTrue(connection.committed)
+
+    def test_store_profile_returns_saved_coordinates(self):
+        connection = FakeConnection({})
+        cursor = FakeCursor({})
+        cursor.fetchone = lambda: {
+            "store_name": "Carnes del Barrio",
+            "slogan": None,
+            "description": None,
+            "address": "Calle 10 # 20-30",
+            "locality": "Usaquén",
+            "city": "Bogotá",
+            "department": "Cundinamarca",
+            "latitude": Decimal("4.570900"),
+            "longitude": Decimal("-74.297300"),
+            "hours_are_estimates": True,
+            "logo_url": None,
+            "banner_url": None,
+        }
+        connection.fake_cursor = cursor
+
+        with patch(
+            "app.api.routes.merchant.get_connection",
+            return_value=connection,
+        ):
+            result = read_store_profile({"store_id": 42, "must_change_password": False})
+
+        self.assertIn("latitud AS latitude", cursor.executed[0][0])
+        self.assertEqual(result["latitude"], Decimal("4.570900"))
+        self.assertEqual(result["longitude"], Decimal("-74.297300"))
 
     def test_store_hours_require_a_valid_entry_for_every_weekday(self):
         hours = [
@@ -655,9 +974,14 @@ class MerchantStoreSettingsTests(unittest.TestCase):
             )
 
         self.assertEqual(len(result), 7)
-        self.assertEqual(len(cursor.executed), 7)
-        self.assertTrue(all("ON DUPLICATE KEY UPDATE" in query for query, _ in cursor.executed))
+        self.assertEqual(len(cursor.executed), 8)
+        self.assertTrue(all(
+            "ON DUPLICATE KEY UPDATE" in query
+            for query, _ in cursor.executed[:-1]
+        ))
         self.assertEqual(cursor.executed[0][1], (42, 0, None, None, True))
+        self.assertIn("horarios_aproximados = FALSE", cursor.executed[-1][0])
+        self.assertEqual(cursor.executed[-1][1], (42,))
         self.assertTrue(connection.committed)
 
     def test_store_logo_is_reencoded_and_saved_for_the_store(self):
@@ -693,6 +1017,59 @@ class MerchantStoreSettingsTests(unittest.TestCase):
             normalize_store_logo(b"not an image")
 
         self.assertEqual(error.exception.status_code, 400)
+
+    def test_store_banner_is_reencoded_and_saved_independently(self):
+        uploaded_file = self.Upload(self.create_png())
+        connection = FakeConnection({})
+        cursor = FakeCursor({})
+        cursor.fetchone = lambda: {"banner_url": None}
+        connection.fake_cursor = cursor
+        merchant = {"store_id": 42, "must_change_password": False}
+
+        with TemporaryDirectory() as directory:
+            with (
+                patch("app.api.routes.merchant.STORE_BANNER_DIRECTORY", Path(directory)),
+                patch("app.api.routes.merchant.get_connection", return_value=connection),
+            ):
+                result = asyncio.run(upload_store_banner(uploaded_file, merchant))
+                saved_image = Path(directory) / Path(result["banner_url"]).name
+
+            self.assertTrue(saved_image.is_file())
+            with Image.open(saved_image) as stored_image:
+                self.assertEqual(stored_image.format, "WEBP")
+                self.assertLessEqual(stored_image.width, 2200)
+                self.assertLessEqual(stored_image.height, 1000)
+
+        self.assertTrue(uploaded_file.closed)
+        self.assertTrue(connection.committed)
+        self.assertEqual(
+            cursor.executed[-1][1],
+            (result["banner_url"], merchant["store_id"]),
+        )
+
+    def test_invalid_store_banner_is_rejected_before_touching_storage(self):
+        with self.assertRaises(HTTPException) as error:
+            normalize_store_banner(b"not an image")
+
+        self.assertEqual(error.exception.status_code, 400)
+
+    def test_store_banner_upload_rejects_oversized_images(self):
+        uploaded_file = self.Upload(b"12345")
+        with (
+            patch("app.api.routes.merchant.MAX_STORE_BANNER_SIZE", 4),
+            patch("app.api.routes.merchant.get_connection") as get_connection,
+        ):
+            with self.assertRaises(HTTPException) as error:
+                asyncio.run(
+                    upload_store_banner(
+                        uploaded_file,
+                        {"store_id": 42, "must_change_password": False},
+                    )
+                )
+
+        self.assertEqual(error.exception.status_code, 413)
+        get_connection.assert_not_called()
+        self.assertTrue(uploaded_file.closed)
 
     def test_upload_rejects_non_images_without_database_access(self):
         uploaded_file = self.Upload(b"invalid")

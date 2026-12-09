@@ -1,7 +1,9 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { requestJson } from '../lib/api.js';
 import { getCurrentCoordinates } from '../lib/geolocation.js';
+import { clearSessionDraft, readSessionDraft, writeSessionDraft } from '../lib/sessionDrafts.js';
+import Toast, { useToast } from './Toast.jsx';
 
 const EMPTY_REGISTRATION = {
   store_name: '',
@@ -73,6 +75,7 @@ const LEGAL_DOCUMENTS = {
 export default function MerchantAccessModal({ initialMode, open, onClose }) {
   const dialogRef = useRef(null);
   const navigate = useNavigate();
+  const showToast = useToast();
   const [mode, setMode] = useState(initialMode);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -93,15 +96,27 @@ export default function MerchantAccessModal({ initialMode, open, onClose }) {
   const [registrationTouched, setRegistrationTouched] = useState({});
   const [registrationAttempted, setRegistrationAttempted] = useState(false);
 
+  const dismissAccessToast = useCallback(() => {
+    setError('');
+    setNotice('');
+  }, []);
+
   useEffect(() => {
     const dialog = dialogRef.current;
     if (!dialog) return;
     if (open && !dialog.open) {
+      const savedDraft = readSessionDraft('merchant-access-form', {});
       dialog.showModal();
-      setMode(initialMode);
-      setEmail('');
+      setMode(savedDraft.mode || initialMode);
+      setEmail(savedDraft.email || '');
       setPassword('');
       setCode('');
+      setRegistration({
+        ...EMPTY_REGISTRATION,
+        ...savedDraft.registration,
+        password: '',
+        confirmation: ''
+      });
       setLoginAutocompleteEnabled(false);
       setError('');
       setNotice('');
@@ -115,6 +130,24 @@ export default function MerchantAccessModal({ initialMode, open, onClose }) {
     if (!open && dialog.open) dialog.close();
   }, [initialMode, open]);
 
+  useEffect(() => {
+    if (!open) return;
+    writeSessionDraft('merchant-access-form', {
+      mode,
+      email,
+      registration: {
+        store_name: registration.store_name,
+        name: registration.name,
+        address: registration.address,
+        locality: registration.locality,
+        city: registration.city,
+        department: registration.department,
+        latitude: registration.latitude,
+        longitude: registration.longitude
+      }
+    });
+  }, [email, mode, open, registration]);
+
   function closeModal() {
     setEmail('');
     setPassword('');
@@ -122,6 +155,7 @@ export default function MerchantAccessModal({ initialMode, open, onClose }) {
     setLoginAutocompleteEnabled(false);
     setError('');
     setNotice('');
+    clearSessionDraft('merchant-access-form');
     onClose();
   }
 
@@ -207,6 +241,7 @@ export default function MerchantAccessModal({ initialMode, open, onClose }) {
         body: JSON.stringify({ email, password })
       });
       closeModal();
+      showToast('Sesión iniciada correctamente.');
       navigate(
         identity.must_change_password ? '/carnicero/cambiar-clave' : '/carnicero',
         { replace: true }
@@ -346,7 +381,7 @@ export default function MerchantAccessModal({ initialMode, open, onClose }) {
       setPassword('');
       setResetPassword('');
       setResetConfirmation('');
-      setNotice(result.message || 'Contraseña actualizada. Ahora puedes iniciar sesión.');
+      setNotice(result.message || 'Contraseña actualizada exitosamente. Ahora puedes iniciar sesión.');
       setMode('login');
     } catch (requestError) {
       setError(requestError.message || 'No se pudo restablecer la contraseña.');
@@ -372,7 +407,7 @@ export default function MerchantAccessModal({ initialMode, open, onClose }) {
       });
       setPassword('');
       setRegistration(EMPTY_REGISTRATION);
-      setNotice('¡Verificación exitosa! Tu cuenta ya está activa. Ahora inicia sesión.');
+      setNotice('Cuenta creada exitosamente. Ya puedes iniciar sesión.');
       setMode('login');
     } catch (requestError) {
       setError(requestError.message || 'No se pudo verificar el código.');
@@ -551,8 +586,11 @@ export default function MerchantAccessModal({ initialMode, open, onClose }) {
                       : `Escribe el código de seis dígitos que enviamos a ${email}.`}
         </p>
 
-        {notice ? <p className="merchant-success" role="status">{notice}</p> : null}
-        {error ? <p className="merchant-error" role="alert">{error}</p> : null}
+        <Toast
+          message={error || notice}
+          onDismiss={dismissAccessToast}
+          type={error ? 'error' : 'success'}
+        />
 
         {legalDocument ? (
           <section aria-label={LEGAL_DOCUMENTS[legalDocument].title} className="merchant-legal-document">

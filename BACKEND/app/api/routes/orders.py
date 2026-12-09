@@ -1,14 +1,24 @@
 import logging
+import re
 import uuid
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal, ROUND_HALF_UP
+from pathlib import Path
 from uuid import UUID
 
 from fastapi import APIRouter, HTTPException
+from fastapi.responses import FileResponse
 from mysql.connector import Error
 
 from app.database import get_connection
-from app.schemas.orders import OrderCreate, OrderReceipt
+from app.media import PAYMENT_PROOF_DIRECTORY
+from app.order_inventory import release_order_inventory
+from app.order_notifications import notify_customer_order_update, notify_new_order
+from app.schemas.orders import (
+    CustomerOrderCancellation,
+    OrderCreate,
+    OrderReceipt,
+)
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/v1/stores", tags=["orders"])
@@ -41,7 +51,11 @@ def create_order(store_slug: str, order: OrderCreate):
         cursor = connection.cursor(dictionary=True)
 
         cursor.execute(
-            "SELECT id FROM tiendas WHERE slug = %s AND estado = 'activa'",
+            """
+            SELECT id, nombre AS store_name
+            FROM tiendas
+            WHERE slug = %s AND estado = 'activa'
+            """,
             (store_slug,),
         )
         store = cursor.fetchone()
@@ -132,7 +146,7 @@ def create_order(store_slug: str, order: OrderCreate):
                 turn_number,
                 order.customer_name.strip(),
                 None,
-                None,
+                order.customer_email,
                 order.notes.strip() if order.notes else None,
                 total,
             ),
@@ -162,10 +176,33 @@ def create_order(store_slug: str, order: OrderCreate):
                 ),
             )
 
+        cursor.execute(
+            """
+            SELECT email
+            FROM administradores
+            WHERE tienda_id = %s AND activo = TRUE AND rol = 'propietario'
+            """,
+            (store["id"],),
+        )
+        merchant_emails = [
+            row["email"]
+            for row in cursor.fetchall()
+            if row.get("email")
+        ]
         connection.commit()
+        notification_warnings = notify_new_order(
+            store_slug=store_slug,
+            store_name=store["store_name"],
+            customer_name=order.customer_name,
+            customer_email=order.customer_email,
+            turn_number=turn_number,
+            tracking_code=tracking_code,
+            merchant_emails=merchant_emails,
+        )
         return {
             "tracking_code": tracking_code,
             "turn_number": turn_number,
+            "turn_date": daily_turn["fecha"],
             "items": [
                 {
                     "name": product["name"],
@@ -178,6 +215,7 @@ def create_order(store_slug: str, order: OrderCreate):
             "estimated_total": total,
             "status": "recibido",
             "payment_status": "pendiente",
+            "notification_warnings": notification_warnings,
         }
     except HTTPException:
         if connection is not None:
@@ -212,7 +250,11 @@ def read_public_order(store_slug: str, tracking_code: UUID):
             """
             SELECT p.id, p.codigo_publico AS tracking_code,
                    p.numero_turno AS turn_number,
+                   p.fecha_turno AS turn_date,
                    p.estado AS status, p.estado_pago AS payment_status,
+                   p.motivo_cancelacion AS cancellation_reason,
+                   p.metodo_pago AS payment_method,
+                   p.comprobante_pago AS payment_proof_file,
                    COALESCE(p.total_final, p.subtotal_estimado) AS estimated_total
             FROM pedidos p
             INNER JOIN tiendas t ON t.id = p.tienda_id
@@ -239,6 +281,12 @@ def read_public_order(store_slug: str, tracking_code: UUID):
         )
         order["items"] = cursor.fetchall()
         order["tracking_code"] = str(order["tracking_code"])
+        proof_file = order.pop("payment_proof_file")
+        order["payment_proof_url"] = (
+            f"/api/v1/stores/{store_slug}/orders/{order['tracking_code']}/payment-proof"
+            if proof_file
+            else None
+        )
         return order
     except HTTPException:
         raise
@@ -247,6 +295,167 @@ def read_public_order(store_slug: str, tracking_code: UUID):
         raise HTTPException(
             status_code=503,
             detail="No se pudo consultar el estado del pedido",
+        ) from error
+    finally:
+        if cursor is not None:
+            cursor.close()
+        if connection is not None:
+            connection.close()
+
+
+@router.post("/{store_slug}/orders/{tracking_code}/cancel")
+def cancel_public_order(
+    store_slug: str,
+    tracking_code: UUID,
+    cancellation: CustomerOrderCancellation,
+):
+    connection = None
+    cursor = None
+    try:
+        connection = get_connection()
+        connection.start_transaction()
+        cursor = connection.cursor(dictionary=True)
+        cursor.execute(
+            """
+            SELECT p.id AS order_id, p.tienda_id AS store_id,
+                   p.estado AS status, p.estado_pago AS payment_status,
+                   p.codigo_publico AS tracking_code,
+                   p.numero_turno AS turn_number,
+                   p.cliente_correo AS customer_email,
+                   t.slug AS store_slug, t.nombre AS store_name
+            FROM pedidos p
+            INNER JOIN tiendas t ON t.id = p.tienda_id
+            WHERE t.slug = %s AND t.estado = 'activa'
+              AND p.codigo_publico = %s
+            FOR UPDATE
+            """,
+            (store_slug, str(tracking_code)),
+        )
+        order = cursor.fetchone()
+        if order is None:
+            raise HTTPException(status_code=404, detail="No se encontró el pedido")
+        if order["payment_status"] != "pendiente":
+            raise HTTPException(
+                status_code=409,
+                detail="El pedido ya tiene un pago registrado. Comunícate con la carnicería para gestionar el reembolso.",
+            )
+        if order["status"] not in {"recibido", "confirmado"}:
+            raise HTTPException(
+                status_code=409,
+                detail="Solo puedes cancelar un pedido recibido o confirmado, antes de iniciar la preparación.",
+            )
+
+        if order["status"] == "confirmado":
+            release_order_inventory(
+                cursor,
+                order["order_id"],
+                order["store_id"],
+                None,
+            )
+
+        cursor.execute(
+            """
+            UPDATE pedidos
+            SET estado = 'cancelado',
+                cancelado_en = CURRENT_TIMESTAMP(),
+                motivo_cancelacion = %s
+            WHERE id = %s AND tienda_id = %s
+            """,
+            (cancellation.reason, order["order_id"], order["store_id"]),
+        )
+        cursor.execute(
+            """
+            INSERT INTO historial_pedido (
+                pedido_id, administrador_id, estado_anterior,
+                estado_nuevo, comentario
+            )
+            VALUES (%s, NULL, %s, 'cancelado', %s)
+            """,
+            (order["order_id"], order["status"], cancellation.reason),
+        )
+        connection.commit()
+
+        notification_warnings = notify_customer_order_update(
+            store_slug=order["store_slug"],
+            store_name=order["store_name"],
+            customer_email=order["customer_email"],
+            turn_number=order["turn_number"] or "",
+            tracking_code=str(order["tracking_code"]),
+            status="cancelado",
+            payment_status=order["payment_status"],
+        )
+        return {
+            "status": "cancelado",
+            "cancellation_reason": cancellation.reason,
+            "notification_warnings": notification_warnings,
+        }
+    except HTTPException:
+        if connection is not None:
+            connection.rollback()
+        raise
+    except (Error, RuntimeError) as error:
+        if connection is not None:
+            connection.rollback()
+        logger.exception("Could not cancel public store order")
+        raise HTTPException(
+            status_code=503,
+            detail="No se pudo cancelar el pedido. Inténtalo de nuevo.",
+        ) from error
+    finally:
+        if cursor is not None:
+            cursor.close()
+        if connection is not None:
+            connection.close()
+
+
+@router.get("/{store_slug}/orders/{tracking_code}/payment-proof")
+def read_public_order_payment_proof(store_slug: str, tracking_code: UUID):
+    connection = None
+    cursor = None
+    try:
+        connection = get_connection()
+        cursor = connection.cursor(dictionary=True)
+        cursor.execute(
+            """
+            SELECT p.comprobante_pago AS payment_proof_file
+            FROM pedidos p
+            INNER JOIN tiendas t ON t.id = p.tienda_id
+            WHERE t.slug = %s AND t.estado = 'activa'
+              AND p.codigo_publico = %s
+            """,
+            (store_slug, str(tracking_code)),
+        )
+        order = cursor.fetchone()
+        if order is None or order["payment_proof_file"] is None:
+            raise HTTPException(status_code=404, detail="No hay soporte adjunto para este pedido")
+
+        filename = order["payment_proof_file"]
+        if not re.fullmatch(r"[a-f0-9]{32}\.webp", filename):
+            logger.error("Invalid payment proof filename stored for order %s", tracking_code)
+            raise HTTPException(
+                status_code=503,
+                detail="No se pudo cargar el soporte del pago",
+            )
+
+        proof_path: Path = PAYMENT_PROOF_DIRECTORY / filename
+        if not proof_path.is_file():
+            logger.error("Payment proof file is missing for order %s", tracking_code)
+            raise HTTPException(
+                status_code=503,
+                detail="No se pudo cargar el soporte del pago",
+            )
+        return FileResponse(
+            proof_path,
+            media_type="image/webp",
+            headers={"Cache-Control": "private, no-store"},
+        )
+    except HTTPException:
+        raise
+    except (Error, RuntimeError) as error:
+        logger.exception("Could not load public order payment proof")
+        raise HTTPException(
+            status_code=503,
+            detail="No se pudo cargar el soporte del pago",
         ) from error
     finally:
         if cursor is not None:

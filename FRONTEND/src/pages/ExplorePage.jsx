@@ -5,10 +5,20 @@ import SiteFooter from '../components/SiteFooter.jsx';
 import SiteHeader from '../components/SiteHeader.jsx';
 import { requestJson, resolveApiResource } from '../lib/api.js';
 import { getCurrentCoordinates } from '../lib/geolocation.js';
+import { readSessionDraft, writeSessionDraft } from '../lib/sessionDrafts.js';
 
 const DEFAULT_CENTER = { latitude: 4.5709, longitude: -74.2973 };
 const MAX_DISTANCE_KM = 2.5;
 const RESULTS_PER_PAGE = 10;
+const WEEKDAYS = [
+  'Domingo',
+  'Lunes',
+  'Martes',
+  'Miércoles',
+  'Jueves',
+  'Viernes',
+  'Sábado'
+];
 
 function isValidLocation(location) {
   return location
@@ -87,6 +97,7 @@ function formatDistance(distance) {
 
 export default function ExplorePage() {
   const [searchParams, setSearchParams] = useSearchParams();
+  const [savedDraft] = useState(() => readSessionDraft('explore-page', {}));
   const initialLocation = {
     latitude: Number(searchParams.get('lat')),
     longitude: Number(searchParams.get('lon'))
@@ -94,19 +105,44 @@ export default function ExplorePage() {
   const hasInitialLocation = searchParams.has('lat')
     && searchParams.has('lon')
     && isValidLocation(initialLocation);
-  const [search, setSearch] = useState(() => searchParams.get('q') || '');
-  const [openNowOnly, setOpenNowOnly] = useState(false);
-  const [sortBy, setSortBy] = useState(hasInitialLocation ? 'distance' : 'name');
-  const [viewMode, setViewMode] = useState('map');
+  const savedLocation = isValidLocation(savedDraft.selectedLocation)
+    ? savedDraft.selectedLocation
+    : null;
+  const [search, setSearch] = useState(() => searchParams.get('q') || savedDraft.search || '');
+  const [openNowOnly, setOpenNowOnly] = useState(savedDraft.openNowOnly || false);
+  const [sortBy, setSortBy] = useState(
+    savedDraft.sortBy || (hasInitialLocation ? 'distance' : 'name')
+  );
+  const [viewMode, setViewMode] = useState(savedDraft.viewMode || 'map');
   const [stores, setStores] = useState([]);
+  const [selectedHoursStore, setSelectedHoursStore] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [reloadKey, setReloadKey] = useState(0);
   const [locationError, setLocationError] = useState('');
-  const [selectedLocation, setSelectedLocation] = useState(hasInitialLocation ? initialLocation : null);
-  const [mapCenter, setMapCenter] = useState(hasInitialLocation ? initialLocation : DEFAULT_CENTER);
-  const [showMarker, setShowMarker] = useState(hasInitialLocation);
-  const [currentPage, setCurrentPage] = useState(1);
+  const [selectedLocation, setSelectedLocation] = useState(
+    hasInitialLocation ? initialLocation : savedLocation
+  );
+  const [mapCenter, setMapCenter] = useState(
+    hasInitialLocation
+      ? initialLocation
+      : isValidLocation(savedDraft.mapCenter)
+        ? savedDraft.mapCenter
+        : savedLocation || DEFAULT_CENTER
+  );
+  const [showMarker, setShowMarker] = useState(hasInitialLocation || savedDraft.showMarker || false);
+  const [currentPage, setCurrentPage] = useState(Number(savedDraft.currentPage) || 1);
+
+  useEffect(() => {
+    if (!selectedHoursStore) return undefined;
+
+    function closeOnEscape(event) {
+      if (event.key === 'Escape') setSelectedHoursStore(null);
+    }
+
+    window.addEventListener('keydown', closeOnEscape);
+    return () => window.removeEventListener('keydown', closeOnEscape);
+  }, [selectedHoursStore]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -136,8 +172,26 @@ export default function ExplorePage() {
   }, [reloadKey, search]);
 
   useEffect(() => {
-    setCurrentPage(1);
-  }, [openNowOnly, search, selectedLocation, sortBy]);
+    writeSessionDraft('explore-page', {
+      search,
+      openNowOnly,
+      sortBy,
+      viewMode,
+      selectedLocation,
+      mapCenter,
+      showMarker,
+      currentPage
+    });
+  }, [
+    currentPage,
+    mapCenter,
+    openNowOnly,
+    search,
+    selectedLocation,
+    showMarker,
+    sortBy,
+    viewMode
+  ]);
 
   const visibleStores = useMemo(() => {
     const results = stores
@@ -187,6 +241,7 @@ export default function ExplorePage() {
     setMapCenter(coordinates);
     setShowMarker(true);
     setSortBy('distance');
+    setCurrentPage(1);
     setLocationError('');
   }, []);
 
@@ -199,6 +254,7 @@ export default function ExplorePage() {
       setShowMarker(true);
       setSortBy('distance');
       setViewMode('map');
+      setCurrentPage(1);
     } catch (requestError) {
       setLocationError(requestError.message);
     }
@@ -206,6 +262,7 @@ export default function ExplorePage() {
 
   function clearSearch() {
     setSearch('');
+    setCurrentPage(1);
     const nextParams = new URLSearchParams(searchParams);
     nextParams.delete('q');
     setSearchParams(nextParams, { replace: true });
@@ -215,6 +272,7 @@ export default function ExplorePage() {
     setSelectedLocation(null);
     setMapCenter(DEFAULT_CENTER);
     setShowMarker(false);
+    setCurrentPage(1);
   }
 
   return (
@@ -243,7 +301,10 @@ export default function ExplorePage() {
             <label className="explore-search">
               <span className="visually-hidden">Buscar carnicería, barrio, producto o corte</span>
               <input
-                onChange={event => setSearch(event.target.value)}
+                onChange={event => {
+                  setSearch(event.target.value);
+                  setCurrentPage(1);
+                }}
                 placeholder="Carnicería, barrio, producto o corte"
                 type="search"
                 value={search}
@@ -254,14 +315,23 @@ export default function ExplorePage() {
               <label className="open-filter">
                 <input
                   checked={openNowOnly}
-                  onChange={event => setOpenNowOnly(event.target.checked)}
+                  onChange={event => {
+                    setOpenNowOnly(event.target.checked);
+                    setCurrentPage(1);
+                  }}
                   type="checkbox"
                 />
                 Abiertas ahora
               </label>
               <label className="sort-filter">
                 <span>Ordenar:</span>
-                <select onChange={event => setSortBy(event.target.value)} value={sortBy}>
+                <select
+                  onChange={event => {
+                    setSortBy(event.target.value);
+                    setCurrentPage(1);
+                  }}
+                  value={sortBy}
+                >
                   <option value="name">Nombre</option>
                   <option value="recent">Recientes</option>
                   <option value="distance">Más cercanas</option>
@@ -298,7 +368,14 @@ export default function ExplorePage() {
                   </button>
                 ) : null}
                 {openNowOnly ? (
-                  <button className="filter-chip" onClick={() => setOpenNowOnly(false)} type="button">
+                  <button
+                    className="filter-chip"
+                    onClick={() => {
+                      setOpenNowOnly(false);
+                      setCurrentPage(1);
+                    }}
+                    type="button"
+                  >
                     Abiertas ahora <span aria-hidden="true">×</span>
                   </button>
                 ) : null}
@@ -358,8 +435,8 @@ export default function ExplorePage() {
                       <h2 id="location-title">Explora el mapa</h2>
                       <p>
                         {selectedLocation
-                          ? 'Tu ubicación no se guarda. Las tiendas sin coordenadas también aparecen en la lista, sin cálculo de distancia.'
-                          : 'Tu ubicación no se guarda. Toca para elegir un punto.'}
+                          ? 'El punto elegido se conserva solo en esta pestaña durante la sesión. Las tiendas sin coordenadas también aparecen en la lista, sin cálculo de distancia.'
+                          : 'El punto elegido se conserva solo en esta pestaña durante la sesión. Toca el mapa para elegirlo.'}
                       </p>
                     </div>
                     <button className="button button-primary" onClick={useCurrentLocation} type="button">
@@ -410,15 +487,29 @@ export default function ExplorePage() {
                               : selectedLocation
                                 ? <span>Distancia no disponible</span>
                                 : null}
-                            {openStatus === true ? <span className="store-open">Abierta ahora</span> : null}
-                            {openStatus === false ? <span className="store-closed">Cerrada</span> : null}
+                            {openStatus === true ? (
+                              <span className="store-open">Abierta ahora</span>
+                            ) : null}
+                            {openStatus === false ? (
+                              <span className="store-closed">Cerrada</span>
+                            ) : null}
                             {openStatus === null ? <span>Horario no registrado</span> : null}
                             {store.categories?.length ? <span>{store.categories.join(' · ')}</span> : null}
                           </div>
                         </div>
-                        <Link className="button button-primary" to={`/tienda/${encodeURIComponent(store.slug)}`}>
-                          Ver catálogo
-                        </Link>
+                        <div className="store-card-actions">
+                          <button
+                            aria-label={`Ver horarios de ${store.name}`}
+                            className="button button-outline"
+                            onClick={() => setSelectedHoursStore(store)}
+                            type="button"
+                          >
+                            Ver horarios
+                          </button>
+                          <Link className="button button-primary" to={`/tienda/${encodeURIComponent(store.slug)}`}>
+                            Ver catálogo
+                          </Link>
+                        </div>
                       </article>
                     );
                   })}
@@ -451,6 +542,55 @@ export default function ExplorePage() {
           </section>
         </main>
       </div>
+      {selectedHoursStore ? (
+        <div
+          className="store-hours-modal"
+          onClick={event => {
+            if (event.target === event.currentTarget) setSelectedHoursStore(null);
+          }}
+        >
+          <section
+            aria-labelledby="store-hours-title"
+            aria-modal="true"
+            className="store-hours-dialog"
+            role="dialog"
+          >
+            <div className="store-hours-heading">
+              <div>
+                <p className="eyebrow">HORARIO DE ATENCIÓN</p>
+                <h2 id="store-hours-title">{selectedHoursStore.name}</h2>
+              </div>
+              <button
+                autoFocus
+                className="order-history-close"
+                onClick={() => setSelectedHoursStore(null)}
+                type="button"
+              >
+                Cerrar
+              </button>
+            </div>
+            {selectedHoursStore.hours?.length ? (
+              <ul className="store-hours-list">
+                {WEEKDAYS.map((day, weekday) => {
+                  const hours = selectedHoursStore.hours.find(item => item.weekday === weekday);
+                  return (
+                    <li key={weekday}>
+                      <strong>{day}</strong>
+                      <span>
+                        {!hours || hours.closed
+                          ? 'Cerrado'
+                          : `${hours.opens_at} - ${hours.closes_at}`}
+                      </span>
+                    </li>
+                  );
+                })}
+              </ul>
+            ) : (
+              <p className="store-hours-empty">Esta carnicería aún no tiene horarios publicados.</p>
+            )}
+          </section>
+        </div>
+      ) : null}
       <SiteFooter />
     </div>
   );

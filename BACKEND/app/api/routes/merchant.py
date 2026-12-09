@@ -7,12 +7,14 @@ import unicodedata
 from datetime import date, datetime, timedelta, timezone
 from io import BytesIO
 from pathlib import Path
+from typing import Literal
 from uuid import uuid4
 
 from fastapi import (
     APIRouter,
     Depends,
     File,
+    Form,
     HTTPException,
     Query,
     Request,
@@ -32,7 +34,9 @@ from app.auth import (
 )
 from app.database import get_connection
 from app.email_sender import send_password_reset_code, send_verification_code
-from app.media import MEDIA_DIRECTORY
+from app.order_inventory import release_order_inventory
+from app.media import MEDIA_DIRECTORY, PAYMENT_PROOF_DIRECTORY
+from app.order_notifications import notify_customer_order_update
 from app.schemas.merchant import (
     MerchantCategory,
     MerchantIdentity,
@@ -50,6 +54,7 @@ from app.schemas.merchant import (
     MerchantStoreHour,
     MerchantStoreHoursUpdate,
     MerchantStoreLocationUpdate,
+    MerchantStoreBanner,
     MerchantStoreLogo,
     MerchantStoreProfile,
     MerchantStoreProfileUpdate,
@@ -62,14 +67,12 @@ BOGOTA_TIMEZONE = timezone(timedelta(hours=-5))
 STATUS_TRANSITIONS = {
     "recibido": {"confirmado", "cancelado"},
     "confirmado": {"preparando", "cancelado"},
-    "preparando": {"listo", "cancelado"},
-    "listo": {"entregado", "cancelado"},
+    "preparando": {"entregado", "cancelado"},
     "entregado": set(),
     "cancelado": set(),
 }
 STATUS_TIMESTAMPS = {
     "confirmado": "aceptado_en",
-    "listo": "listo_en",
     "entregado": "entregado_en",
     "cancelado": "cancelado_en",
 }
@@ -85,6 +88,11 @@ PASSWORD_RESET_GENERIC_MESSAGE = (
 MAX_STORE_LOGO_SIZE = 5 * 1024 * 1024
 MAX_STORE_LOGO_PIXELS = 20_000_000
 STORE_LOGO_DIRECTORY = MEDIA_DIRECTORY / "store-logos"
+MAX_STORE_BANNER_SIZE = 5 * 1024 * 1024
+MAX_STORE_BANNER_PIXELS = 20_000_000
+STORE_BANNER_DIRECTORY = MEDIA_DIRECTORY / "store-banners"
+MAX_PAYMENT_PROOF_SIZE = 5 * 1024 * 1024
+MAX_PAYMENT_PROOF_PIXELS = 20_000_000
 
 
 def normalize_store_logo(image_content: bytes) -> bytes:
@@ -118,6 +126,89 @@ def normalize_store_logo(image_content: bytes) -> bytes:
         ) from error
 
 
+def normalize_store_banner(image_content: bytes) -> bytes:
+    try:
+        with Image.open(BytesIO(image_content)) as source:
+            if source.format not in {"JPEG", "PNG", "WEBP"}:
+                raise HTTPException(
+                    status_code=400,
+                    detail="El banner debe ser JPG, PNG o WebP",
+                )
+            if source.width * source.height > MAX_STORE_BANNER_PIXELS:
+                raise HTTPException(
+                    status_code=413,
+                    detail="La imagen supera la resolución permitida",
+                )
+
+            image = ImageOps.exif_transpose(source)
+            image.thumbnail((2200, 1000))
+            if image.mode not in {"RGB", "RGBA"}:
+                image = image.convert("RGBA" if "A" in image.getbands() else "RGB")
+
+            output = BytesIO()
+            image.save(output, format="WEBP", quality=88, method=6)
+            return output.getvalue()
+    except HTTPException:
+        raise
+    except (UnidentifiedImageError, Image.DecompressionBombError, OSError, ValueError) as error:
+        raise HTTPException(
+            status_code=400,
+            detail="El archivo seleccionado no es una imagen válida",
+        ) from error
+
+
+def normalize_payment_proof(image_content: bytes) -> bytes:
+    try:
+        with Image.open(BytesIO(image_content)) as source:
+            if source.format not in {"JPEG", "PNG", "WEBP"}:
+                raise HTTPException(
+                    status_code=400,
+                    detail="El soporte debe ser una imagen JPG, PNG o WebP",
+                )
+            if source.width * source.height > MAX_PAYMENT_PROOF_PIXELS:
+                raise HTTPException(
+                    status_code=413,
+                    detail="La imagen supera la resolución permitida",
+                )
+
+            image = ImageOps.exif_transpose(source)
+            image.thumbnail((2000, 2000))
+            if image.mode not in {"RGB", "RGBA"}:
+                image = image.convert("RGBA" if "A" in image.getbands() else "RGB")
+
+            output = BytesIO()
+            image.save(output, format="WEBP", quality=88, method=6)
+            return output.getvalue()
+    except HTTPException:
+        raise
+    except (UnidentifiedImageError, Image.DecompressionBombError, OSError, ValueError) as error:
+        raise HTTPException(
+            status_code=400,
+            detail="El archivo seleccionado no es una imagen válida",
+        ) from error
+
+
+async def read_payment_proof_upload(image: UploadFile) -> bytes:
+    try:
+        image_content = await image.read(MAX_PAYMENT_PROOF_SIZE + 1)
+    finally:
+        await image.close()
+    if len(image_content) > MAX_PAYMENT_PROOF_SIZE:
+        raise HTTPException(
+            status_code=413,
+            detail="El soporte no puede superar 5 MB",
+        )
+    return normalize_payment_proof(image_content)
+
+
+def store_payment_proof(image_content: bytes) -> tuple[str, Path]:
+    filename = f"{uuid4().hex}.webp"
+    PAYMENT_PROOF_DIRECTORY.mkdir(parents=True, exist_ok=True)
+    proof_path = PAYMENT_PROOF_DIRECTORY / filename
+    proof_path.write_bytes(image_content)
+    return filename, proof_path
+
+
 def remove_store_logo_file(path: Path | None) -> None:
     if path is None:
         return
@@ -127,6 +218,24 @@ def remove_store_logo_file(path: Path | None) -> None:
         logger.exception("Could not remove merchant store logo %s", path)
 
 
+def remove_store_banner_file(path: Path | None) -> None:
+    if path is None:
+        return
+    try:
+        path.unlink(missing_ok=True)
+    except OSError:
+        logger.exception("Could not remove merchant store banner %s", path)
+
+
+def remove_payment_proof_file(path: Path | None) -> None:
+    if path is None:
+        return
+    try:
+        path.unlink(missing_ok=True)
+    except OSError:
+        logger.exception("Could not remove merchant order payment proof %s", path)
+
+
 def stored_store_logo_path(logo_url: str | None) -> Path | None:
     if not logo_url or not logo_url.startswith("/media/store-logos/"):
         return None
@@ -134,6 +243,15 @@ def stored_store_logo_path(logo_url: str | None) -> Path | None:
     if not re.fullmatch(r"[a-f0-9]{32}\.webp", filename):
         return None
     return STORE_LOGO_DIRECTORY / filename
+
+
+def stored_store_banner_path(banner_url: str | None) -> Path | None:
+    if not banner_url or not banner_url.startswith("/media/store-banners/"):
+        return None
+    filename = Path(banner_url).name
+    if not re.fullmatch(r"[a-f0-9]{32}\.webp", filename):
+        return None
+    return STORE_BANNER_DIRECTORY / filename
 
 
 def send_registration_code(email: str, code: str, pending_id: int) -> None:
@@ -242,6 +360,104 @@ def require_completed_password_change(merchant: dict) -> None:
 
 def clean_optional(value: str | None) -> str | None:
     return value.strip() if value and value.strip() else None
+
+
+def reserve_order_inventory(
+    cursor,
+    order_id: int,
+    store_id: int,
+    administrator_id: int,
+) -> None:
+    cursor.execute(
+        """
+        SELECT producto_id AS product_id,
+               nombre_producto AS product_name,
+               cantidad_solicitada AS quantity
+        FROM detalle_pedido
+        WHERE pedido_id = %s
+        ORDER BY producto_id
+        FOR UPDATE
+        """,
+        (order_id,),
+    )
+    items = cursor.fetchall()
+    if not items:
+        raise HTTPException(
+            status_code=409,
+            detail="No se pudo reservar inventario para este pedido",
+        )
+
+    product_ids = sorted({
+        item["product_id"] for item in items if item["product_id"] is not None
+    })
+    if len(product_ids) != len({item["product_id"] for item in items}):
+        raise HTTPException(
+            status_code=409,
+            detail="Uno o más productos del pedido ya no están disponibles",
+        )
+
+    placeholders = ", ".join(["%s"] * len(product_ids))
+    cursor.execute(
+        f"""
+        SELECT id, stock
+        FROM productos
+        WHERE tienda_id = %s AND id IN ({placeholders})
+        ORDER BY id
+        FOR UPDATE
+        """,
+        (store_id, *product_ids),
+    )
+    products = {product["id"]: product for product in cursor.fetchall()}
+    if len(products) != len(product_ids):
+        raise HTTPException(
+            status_code=409,
+            detail="Uno o más productos del pedido ya no están disponibles",
+        )
+
+    for item in items:
+        product = products[item["product_id"]]
+        stock_before = product["stock"]
+        quantity = item["quantity"]
+        if stock_before < quantity:
+            raise HTTPException(
+                status_code=409,
+                detail=f"No hay suficiente inventario de {item['product_name']} para confirmar el pedido",
+            )
+
+        stock_after = stock_before - quantity
+        cursor.execute(
+            """
+            UPDATE productos
+            SET stock = %s
+            WHERE id = %s AND tienda_id = %s AND stock = %s
+            """,
+            (stock_after, item["product_id"], store_id, stock_before),
+        )
+        if cursor.rowcount != 1:
+            raise HTTPException(
+                status_code=409,
+                detail=f"No se pudo reservar inventario de {item['product_name']}",
+            )
+        cursor.execute(
+            """
+            INSERT INTO movimientos_inventario (
+                tienda_id, producto_id, pedido_id, administrador_id,
+                tipo, cantidad, stock_anterior, stock_nuevo, nota
+            )
+            VALUES (%s, %s, %s, %s, 'reserva', %s, %s, %s, %s)
+            """,
+            (
+                store_id,
+                item["product_id"],
+                order_id,
+                administrator_id,
+                quantity,
+                stock_before,
+                stock_after,
+                "Reserva por confirmación del pedido",
+            ),
+        )
+        product["stock"] = stock_after
 
 
 @router.post("/auth/login", response_model=MerchantIdentity)
@@ -946,10 +1162,13 @@ def read_store_profile(
         cursor = connection.cursor(dictionary=True)
         cursor.execute(
             """
-            SELECT nombre AS store_name, descripcion AS description,
+            SELECT nombre AS store_name, eslogan AS slogan,
+                   descripcion AS description,
                    direccion AS address, localidad AS locality,
                    ciudad AS city, departamento AS department,
-                   logo_url
+                   latitud AS latitude, longitud AS longitude,
+                   horarios_aproximados AS hours_are_estimates,
+                   logo_url, banner_url
             FROM tiendas
             WHERE id = %s AND estado = 'activa'
             """,
@@ -987,12 +1206,13 @@ def update_store_profile(
         cursor.execute(
             """
             UPDATE tiendas
-            SET nombre = %s, descripcion = %s, direccion = %s,
+            SET nombre = %s, eslogan = %s, descripcion = %s, direccion = %s,
                 localidad = %s, ciudad = %s, departamento = %s
             WHERE id = %s AND estado = 'activa'
             """,
             (
                 profile.store_name,
+                profile.slogan,
                 profile.description,
                 profile.address,
                 profile.locality,
@@ -1003,10 +1223,13 @@ def update_store_profile(
         )
         cursor.execute(
             """
-            SELECT nombre AS store_name, descripcion AS description,
+            SELECT nombre AS store_name, eslogan AS slogan,
+                   descripcion AS description,
                    direccion AS address, localidad AS locality,
                    ciudad AS city, departamento AS department,
-                   logo_url
+                   latitud AS latitude, longitud AS longitude,
+                   horarios_aproximados AS hours_are_estimates,
+                   logo_url, banner_url
             FROM tiendas
             WHERE id = %s AND estado = 'activa'
             """,
@@ -1116,6 +1339,86 @@ async def upload_store_logo(
     return {"logo_url": logo_url}
 
 
+@router.post("/store/banner", response_model=MerchantStoreBanner)
+async def upload_store_banner(
+    image: UploadFile = File(...),
+    merchant: dict = Depends(get_current_merchant),
+):
+    require_completed_password_change(merchant)
+    try:
+        image_content = await image.read(MAX_STORE_BANNER_SIZE + 1)
+    finally:
+        await image.close()
+    if len(image_content) > MAX_STORE_BANNER_SIZE:
+        raise HTTPException(status_code=413, detail="El banner no puede superar 5 MB")
+    normalized_image = normalize_store_banner(image_content)
+
+    connection = None
+    cursor = None
+    banner_path = None
+    old_banner_url = None
+    banner_url = f"/media/store-banners/{uuid4().hex}.webp"
+    try:
+        connection = get_connection()
+        connection.start_transaction()
+        cursor = connection.cursor(dictionary=True)
+        cursor.execute(
+            """
+            SELECT banner_url
+            FROM tiendas
+            WHERE id = %s AND estado = 'activa'
+            FOR UPDATE
+            """,
+            (merchant["store_id"],),
+        )
+        store = cursor.fetchone()
+        if store is None:
+            raise HTTPException(status_code=404, detail="No se encontró la carnicería")
+
+        old_banner_url = store["banner_url"]
+        STORE_BANNER_DIRECTORY.mkdir(parents=True, exist_ok=True)
+        banner_path = STORE_BANNER_DIRECTORY / Path(banner_url).name
+        banner_path.write_bytes(normalized_image)
+        cursor.execute(
+            "UPDATE tiendas SET banner_url = %s WHERE id = %s",
+            (banner_url, merchant["store_id"]),
+        )
+        connection.commit()
+    except HTTPException:
+        if connection is not None:
+            connection.rollback()
+        remove_store_banner_file(banner_path)
+        raise
+    except OSError as error:
+        if connection is not None:
+            connection.rollback()
+        remove_store_banner_file(banner_path)
+        logger.exception("Could not store merchant store banner")
+        raise HTTPException(
+            status_code=503,
+            detail="No se pudo guardar el banner de la carnicería",
+        ) from error
+    except (Error, RuntimeError) as error:
+        if connection is not None:
+            connection.rollback()
+        remove_store_banner_file(banner_path)
+        logger.exception("Could not update merchant store banner")
+        raise HTTPException(
+            status_code=503,
+            detail="No se pudo guardar el banner de la carnicería",
+        ) from error
+    finally:
+        if cursor is not None:
+            cursor.close()
+        if connection is not None:
+            connection.close()
+
+    old_banner_path = stored_store_banner_path(old_banner_url)
+    if old_banner_path != banner_path:
+        remove_store_banner_file(old_banner_path)
+    return {"banner_url": banner_url}
+
+
 @router.get("/store/hours", response_model=list[MerchantStoreHour])
 def read_store_hours(
     merchant: dict = Depends(get_current_merchant),
@@ -1201,6 +1504,14 @@ def update_store_hours(
                     hour.closed,
                 ),
             )
+        cursor.execute(
+            """
+            UPDATE tiendas
+            SET horarios_aproximados = FALSE
+            WHERE id = %s AND estado = 'activa'
+            """,
+            (merchant["store_id"],),
+        )
         connection.commit()
         return schedule.hours
     except (Error, RuntimeError) as error:
@@ -1490,8 +1801,11 @@ def list_merchant_orders(
             """
             SELECT id, numero_turno AS turn_number, fecha_turno AS turn_date,
                    cliente_nombre AS customer_name, notas_cliente AS notes,
+                   motivo_cancelacion AS cancellation_reason,
                    estado AS status, estado_pago AS payment_status,
                    metodo_pago AS payment_method,
+                   codigo_publico AS tracking_code,
+                   comprobante_pago AS payment_proof_file,
                    COALESCE(total_final, subtotal_estimado) AS estimated_total,
                    fecha_creacion AS created_at
             FROM pedidos
@@ -1539,12 +1853,212 @@ def list_merchant_orders(
 
         for order in orders:
             order["items"] = items_by_order.get(order["id"], [])
+            proof_file = order.pop("payment_proof_file")
+            tracking_code = order.pop("tracking_code")
+            order["payment_proof_url"] = (
+                f"/api/v1/stores/{merchant['store_slug']}/orders/{tracking_code}/payment-proof"
+                if proof_file
+                else None
+            )
         return orders
     except (Error, RuntimeError) as error:
         logger.exception("Could not load merchant orders")
         raise HTTPException(
             status_code=503,
             detail="No se pudieron cargar los pedidos",
+        ) from error
+    finally:
+        if cursor is not None:
+            cursor.close()
+        if connection is not None:
+            connection.close()
+
+
+@router.post("/orders/{order_id}/payment")
+async def register_merchant_order_payment(
+    order_id: int,
+    payment_method: Literal["efectivo", "tarjeta", "transferencia"] = Form(...),
+    image: UploadFile | None = File(default=None),
+    merchant: dict = Depends(get_current_merchant),
+):
+    require_completed_password_change(merchant)
+    normalized_image = None
+    if image is not None:
+        normalized_image = await read_payment_proof_upload(image)
+
+    connection = None
+    cursor = None
+    saved_proof_path = None
+    proof_filename = None
+    try:
+        connection = get_connection()
+        connection.start_transaction()
+        cursor = connection.cursor(dictionary=True)
+        cursor.execute(
+            """
+            SELECT p.estado AS status, p.estado_pago AS payment_status,
+                   p.codigo_publico AS tracking_code,
+                   p.numero_turno AS turn_number,
+                   p.cliente_correo AS customer_email
+            FROM pedidos p
+            WHERE p.id = %s AND p.tienda_id = %s
+            FOR UPDATE
+            """,
+            (order_id, merchant["store_id"]),
+        )
+        order = cursor.fetchone()
+        if order is None:
+            raise HTTPException(status_code=404, detail="Pedido no encontrado")
+        if order["status"] == "cancelado":
+            raise HTTPException(
+                status_code=409,
+                detail="No se puede registrar el pago de un pedido cancelado",
+            )
+        if order["payment_status"] != "pendiente":
+            raise HTTPException(
+                status_code=409,
+                detail="Este pedido ya tiene un pago registrado",
+            )
+
+        if normalized_image is not None:
+            proof_filename, saved_proof_path = store_payment_proof(normalized_image)
+
+        cursor.execute(
+            """
+            UPDATE pedidos
+            SET estado_pago = 'pagado', metodo_pago = %s, comprobante_pago = %s
+            WHERE id = %s AND tienda_id = %s
+            """,
+            (payment_method, proof_filename, order_id, merchant["store_id"]),
+        )
+        connection.commit()
+        notification_warnings = notify_customer_order_update(
+            store_slug=merchant.get("store_slug", ""),
+            store_name=merchant.get("store_name", merchant.get("store_slug", "la tienda")),
+            customer_email=order.get("customer_email"),
+            turn_number=order.get("turn_number") or "",
+            tracking_code=order["tracking_code"],
+            status=order["status"],
+            payment_status="pagado",
+        )
+        return {
+            "payment_status": "pagado",
+            "payment_method": payment_method,
+            "payment_proof_url": (
+                f"/api/v1/stores/{merchant['store_slug']}/orders/"
+                f"{order['tracking_code']}/payment-proof"
+                if proof_filename
+                else None
+            ),
+            "notification_warnings": notification_warnings,
+        }
+    except HTTPException:
+        if connection is not None:
+            connection.rollback()
+        remove_payment_proof_file(saved_proof_path)
+        raise
+    except OSError as error:
+        if connection is not None:
+            connection.rollback()
+        remove_payment_proof_file(saved_proof_path)
+        logger.exception("Could not save merchant order payment proof")
+        raise HTTPException(
+            status_code=503,
+            detail="No se pudo guardar el soporte del pago",
+        ) from error
+    except (Error, RuntimeError) as error:
+        if connection is not None:
+            connection.rollback()
+        remove_payment_proof_file(saved_proof_path)
+        logger.exception("Could not register merchant order payment")
+        raise HTTPException(
+            status_code=503,
+            detail="No se pudo registrar el pago",
+        ) from error
+    finally:
+        if cursor is not None:
+            cursor.close()
+        if connection is not None:
+            connection.close()
+
+
+@router.post("/orders/{order_id}/payment-proof")
+async def attach_merchant_order_payment_proof(
+    order_id: int,
+    image: UploadFile = File(...),
+    merchant: dict = Depends(get_current_merchant),
+):
+    require_completed_password_change(merchant)
+    normalized_image = await read_payment_proof_upload(image)
+    connection = None
+    cursor = None
+    saved_proof_path = None
+    try:
+        connection = get_connection()
+        connection.start_transaction()
+        cursor = connection.cursor(dictionary=True)
+        cursor.execute(
+            """
+            SELECT estado AS status, estado_pago AS payment_status,
+                   codigo_publico AS tracking_code,
+                   comprobante_pago AS payment_proof_file
+            FROM pedidos
+            WHERE id = %s AND tienda_id = %s
+            FOR UPDATE
+            """,
+            (order_id, merchant["store_id"]),
+        )
+        order = cursor.fetchone()
+        if order is None:
+            raise HTTPException(status_code=404, detail="Pedido no encontrado")
+        if order["status"] == "cancelado" or order["payment_status"] != "pagado":
+            raise HTTPException(
+                status_code=409,
+                detail="Solo puedes adjuntar un soporte a un pedido con pago registrado",
+            )
+
+        old_proof_file = order["payment_proof_file"]
+        proof_filename, saved_proof_path = store_payment_proof(normalized_image)
+        cursor.execute(
+            """
+            UPDATE pedidos
+            SET comprobante_pago = %s
+            WHERE id = %s AND tienda_id = %s
+            """,
+            (proof_filename, order_id, merchant["store_id"]),
+        )
+        connection.commit()
+
+        if old_proof_file and re.fullmatch(r"[a-f0-9]{32}\.webp", old_proof_file):
+            remove_payment_proof_file(PAYMENT_PROOF_DIRECTORY / old_proof_file)
+        return {
+            "payment_proof_url": (
+                f"/api/v1/stores/{merchant['store_slug']}/orders/"
+                f"{order['tracking_code']}/payment-proof"
+            ),
+        }
+    except HTTPException:
+        if connection is not None:
+            connection.rollback()
+        remove_payment_proof_file(saved_proof_path)
+        raise
+    except OSError as error:
+        if connection is not None:
+            connection.rollback()
+        remove_payment_proof_file(saved_proof_path)
+        logger.exception("Could not save merchant order payment proof")
+        raise HTTPException(
+            status_code=503,
+            detail="No se pudo guardar el soporte del pago",
+        ) from error
+    except (Error, RuntimeError) as error:
+        if connection is not None:
+            connection.rollback()
+        remove_payment_proof_file(saved_proof_path)
+        logger.exception("Could not attach merchant order payment proof")
+        raise HTTPException(
+            status_code=503,
+            detail="No se pudo adjuntar el soporte del pago",
         ) from error
     finally:
         if cursor is not None:
@@ -1569,7 +2083,7 @@ def merchant_order_summary(
             """
             SELECT COUNT(*) AS total,
                    SUM(estado = 'recibido') AS pending,
-                   SUM(estado IN ('confirmado', 'preparando', 'listo')) AS in_progress
+                   SUM(estado IN ('confirmado', 'preparando')) AS in_progress
             FROM pedidos
             WHERE tienda_id = %s
               AND COALESCE(fecha_turno, DATE(fecha_creacion)) = %s
@@ -1611,9 +2125,13 @@ def update_merchant_order(
         cursor = connection.cursor(dictionary=True)
         cursor.execute(
             """
-            SELECT estado AS status, estado_pago AS payment_status
-            FROM pedidos
-            WHERE id = %s AND tienda_id = %s
+            SELECT p.id AS order_id, p.estado AS status,
+                   p.estado_pago AS payment_status,
+                   p.codigo_publico AS tracking_code,
+                   p.numero_turno AS turn_number,
+                   p.cliente_correo AS customer_email
+            FROM pedidos p
+            WHERE p.id = %s AND p.tienda_id = %s
             FOR UPDATE
             """,
             (order_id, merchant["store_id"]),
@@ -1622,6 +2140,7 @@ def update_merchant_order(
         if order is None:
             raise HTTPException(status_code=404, detail="Pedido no encontrado")
 
+        status_changed = False
         if update.status is not None and update.status != order["status"]:
             if update.status == "entregado" and order["payment_status"] != "pagado":
                 raise HTTPException(
@@ -1637,6 +2156,23 @@ def update_merchant_order(
                 raise HTTPException(
                     status_code=409,
                     detail="Ese cambio no está permitido para el estado actual",
+                )
+            if order["status"] == "recibido" and update.status == "confirmado":
+                reserve_order_inventory(
+                    cursor,
+                    order_id,
+                    merchant["store_id"],
+                    merchant["id"],
+                )
+            if (
+                update.status == "cancelado"
+                and order["status"] in {"confirmado", "preparando"}
+            ):
+                release_order_inventory(
+                    cursor,
+                    order_id,
+                    merchant["store_id"],
+                    merchant["id"],
                 )
             timestamp_column = STATUS_TIMESTAMPS.get(update.status)
             if timestamp_column:
@@ -1670,7 +2206,9 @@ def update_merchant_order(
                 ),
             )
             order["status"] = update.status
+            status_changed = True
 
+        should_notify_customer = status_changed or update.mark_paid
         if update.mark_paid:
             if order["status"] == "cancelado":
                 raise HTTPException(
@@ -1693,6 +2231,16 @@ def update_merchant_order(
             order["payment_status"] = "pagado"
 
         connection.commit()
+        if should_notify_customer:
+            order["notification_warnings"] = notify_customer_order_update(
+                store_slug=merchant.get("store_slug", ""),
+                store_name=merchant.get("store_name", merchant.get("store_slug", "la tienda")),
+                customer_email=order.get("customer_email"),
+                turn_number=order.get("turn_number") or "",
+                tracking_code=order.get("tracking_code", ""),
+                status=order["status"],
+                payment_status=order["payment_status"],
+            )
         return order
     except HTTPException:
         if connection is not None:

@@ -146,6 +146,7 @@ CREATE TABLE IF NOT EXISTS `tiendas` (
   `id` int(10) unsigned NOT NULL AUTO_INCREMENT,
   `nombre` varchar(120) NOT NULL,
   `slug` varchar(140) NOT NULL,
+  `eslogan` varchar(160) DEFAULT NULL,
   `descripcion` varchar(500) DEFAULT NULL,
   `telefono` varchar(32) DEFAULT NULL,
   `correo_contacto` varchar(254) DEFAULT NULL,
@@ -153,10 +154,12 @@ CREATE TABLE IF NOT EXISTS `tiendas` (
   `ciudad` varchar(100) DEFAULT NULL,
   `departamento` varchar(100) DEFAULT NULL,
   `localidad` varchar(100) DEFAULT NULL,
+  `horarios_aproximados` tinyint(1) NOT NULL DEFAULT 0,
   `pais` varchar(80) NOT NULL DEFAULT 'Colombia',
   `latitud` decimal(9,6) DEFAULT NULL,
   `longitud` decimal(9,6) DEFAULT NULL,
   `logo_url` varchar(500) DEFAULT NULL,
+  `banner_url` varchar(500) DEFAULT NULL,
   `estado` enum('activa','suspendida') NOT NULL DEFAULT 'activa',
   `fecha_creacion` timestamp NOT NULL DEFAULT current_timestamp(),
   `fecha_actualizacion` timestamp NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
@@ -585,9 +588,10 @@ CREATE TABLE IF NOT EXISTS `pedidos` (
   `cliente_telefono` varchar(32) DEFAULT NULL,
   `cliente_correo` varchar(254) DEFAULT NULL,
   `notas_cliente` varchar(500) DEFAULT NULL,
-  `estado` enum('recibido','confirmado','preparando','listo','entregado','cancelado') NOT NULL DEFAULT 'recibido',
+  `estado` enum('recibido','confirmado','preparando','entregado','cancelado') NOT NULL DEFAULT 'recibido',
   `estado_pago` enum('pendiente','pagado','reembolsado') NOT NULL DEFAULT 'pendiente',
   `metodo_pago` enum('efectivo','tarjeta','transferencia') DEFAULT NULL,
+  `comprobante_pago` varchar(64) DEFAULT NULL,
   `subtotal_estimado` decimal(12,2) NOT NULL,
   `total_final` decimal(12,2) DEFAULT NULL,
   `recoger_despues_de` datetime DEFAULT NULL,
@@ -604,10 +608,24 @@ CREATE TABLE IF NOT EXISTS `pedidos` (
   KEY `idx_pedidos_tienda_estado_fecha` (`tienda_id`,`estado`,`fecha_creacion`),
   KEY `idx_pedidos_tienda_pago_fecha` (`tienda_id`,`estado_pago`,`fecha_creacion`),
   KEY `idx_pedidos_cliente_telefono` (`tienda_id`,`cliente_telefono`),
+  KEY `idx_pedidos_cliente_correo_fecha` (`cliente_correo`,`fecha_creacion`),
   CONSTRAINT `fk_pedidos_tienda`
     FOREIGN KEY (`tienda_id`) REFERENCES `tiendas` (`id`) ON UPDATE CASCADE,
   CONSTRAINT `chk_pedidos_subtotal` CHECK (`subtotal_estimado` >= 0),
   CONSTRAINT `chk_pedidos_total_final` CHECK (`total_final` IS NULL OR `total_final` >= 0)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `codigos_acceso_pedidos_cliente` (
+  `correo` varchar(254) NOT NULL,
+  `codigo_hash` varchar(255) NOT NULL,
+  `intentos_fallidos` tinyint unsigned NOT NULL DEFAULT 0,
+  `expira_en` datetime NOT NULL,
+  `reenviar_despues` datetime NOT NULL,
+  `usado_en` datetime DEFAULT NULL,
+  `fecha_actualizacion` timestamp NOT NULL DEFAULT current_timestamp()
+    ON UPDATE current_timestamp(),
+  PRIMARY KEY (`correo`),
+  KEY `idx_codigo_acceso_cliente_expira` (`expira_en`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS `turnos_diarios` (
@@ -802,6 +820,6 @@ CREATE TABLE IF NOT EXISTS `registros_propietario_pendientes` (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 INSERT INTO `schema_migrations` (`version`)
-VALUES ('000_carnicerias_bogota.sql'), ('001_integridad_datos.sql'), ('002_catalogo_demo_carnicerias.sql'), ('003_turnos_pedidos.sql'), ('004_telefono_pedido_opcional.sql'), ('005_sesiones_administrador.sql'), ('006_cambio_contrasena_temporal.sql'), ('007_registro_con_codigo.sql'), ('008_ubicacion_registro_tienda.sql'), ('009_recuperacion_con_codigo.sql');
+VALUES ('000_carnicerias_bogota.sql'), ('001_integridad_datos.sql'), ('002_catalogo_demo_carnicerias.sql'), ('003_turnos_pedidos.sql'), ('004_telefono_pedido_opcional.sql'), ('005_sesiones_administrador.sql'), ('006_cambio_contrasena_temporal.sql'), ('007_registro_con_codigo.sql'), ('008_ubicacion_registro_tienda.sql'), ('009_recuperacion_con_codigo.sql'), ('011_banner_tienda.sql'), ('012_eslogan_tienda.sql');
 
 SET FOREIGN_KEY_CHECKS=1;

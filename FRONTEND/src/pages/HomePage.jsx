@@ -5,6 +5,7 @@ import SiteFooter from '../components/SiteFooter.jsx';
 import SiteHeader from '../components/SiteHeader.jsx';
 import beefImage from '../../assets/meats/res.jpg';
 import porkImage from '../../assets/meats/cerdo.jpg';
+import { clearSessionDraft, readSessionDraft, writeSessionDraft } from '../lib/sessionDrafts.js';
 
 const steps = [
   [
@@ -46,9 +47,21 @@ const benefits = [
 ];
 
 export default function HomePage() {
-  const [merchantModalOpen, setMerchantModalOpen] = useState(false);
-  const [merchantModalMode, setMerchantModalMode] = useState('login');
+  const [savedModalDraft] = useState(() => readSessionDraft('merchant-modal-state', {}));
+  const [merchantModalOpen, setMerchantModalOpen] = useState(savedModalDraft.open === true);
+  const [merchantModalMode, setMerchantModalMode] = useState(savedModalDraft.mode || 'login');
   const [searchParams, setSearchParams] = useSearchParams();
+
+  useEffect(() => {
+    if (merchantModalOpen) {
+      writeSessionDraft('merchant-modal-state', {
+        open: true,
+        mode: merchantModalMode
+      });
+    } else {
+      clearSessionDraft('merchant-modal-state');
+    }
+  }, [merchantModalMode, merchantModalOpen]);
 
   useEffect(() => {
     const requestedMode = searchParams.get('acceso');

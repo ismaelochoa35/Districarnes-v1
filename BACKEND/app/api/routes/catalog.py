@@ -24,11 +24,13 @@ def list_stores(
         cursor = connection.cursor(dictionary=True)
         cursor.execute(
             """
-            SELECT t.slug, t.nombre AS name, t.descripcion AS description,
+            SELECT t.slug, t.nombre AS name, t.eslogan AS slogan,
+                   t.descripcion AS description,
                    t.direccion AS address, t.localidad AS locality,
                    t.ciudad AS city,
                    t.departamento AS region, t.latitud AS latitude,
-                   t.longitud AS longitude, t.logo_url,
+                   t.longitud AS longitude, t.logo_url, t.banner_url,
+                   t.horarios_aproximados AS hours_are_estimates,
                    t.fecha_creacion AS created_at,
                    (
                        SELECT GROUP_CONCAT(DISTINCT c.nombre ORDER BY c.nombre SEPARATOR '|')
@@ -46,7 +48,7 @@ def list_stores(
               AND (
                   %s IS NULL
                   OR CONCAT_WS(
-                      ' ', t.nombre, t.descripcion, t.direccion, t.localidad,
+                      ' ', t.nombre, t.eslogan, t.descripcion, t.direccion, t.localidad,
                       t.ciudad, t.departamento
                   )
                      LIKE %s
@@ -85,6 +87,7 @@ def list_stores(
                 store = {
                     "slug": row["slug"],
                     "name": row["name"],
+                    "slogan": row["slogan"],
                     "description": row["description"],
                     "address": row["address"],
                     "locality": row["locality"],
@@ -93,6 +96,8 @@ def list_stores(
                     "latitude": row["latitude"],
                     "longitude": row["longitude"],
                     "logo_url": row["logo_url"],
+                    "banner_url": row["banner_url"],
+                    "hours_are_estimates": bool(row["hours_are_estimates"]),
                     "created_at": row["created_at"].isoformat()
                     if row["created_at"] is not None
                     else None,
@@ -135,7 +140,9 @@ def read_catalog(store_slug: str):
         cursor = connection.cursor(dictionary=True)
         cursor.execute(
             """
-            SELECT id, slug, nombre AS name
+            SELECT id, slug, nombre AS name, eslogan AS slogan,
+                   descripcion AS description,
+                   logo_url, banner_url
             FROM tiendas
             WHERE slug = %s AND estado = 'activa'
             """,
@@ -177,7 +184,14 @@ def read_catalog(store_slug: str):
         )
         products = cursor.fetchall()
         return {
-            "store": {"slug": store["slug"], "name": store["name"]},
+            "store": {
+                "slug": store["slug"],
+                "name": store["name"],
+                "slogan": store["slogan"],
+                "description": store["description"],
+                "logo_url": store["logo_url"],
+                "banner_url": store["banner_url"],
+            },
             "categories": categories,
             "products": products,
         }

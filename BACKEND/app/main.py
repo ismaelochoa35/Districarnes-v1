@@ -5,6 +5,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 
 from app.api.routes.catalog import router as catalog_router
+from app.api.routes.customer import router as customer_router
 from app.api.routes.merchant import router as merchant_router
 from app.api.routes.orders import router as orders_router
 from app.media import MEDIA_DIRECTORY
@@ -29,6 +30,7 @@ app.add_middleware(
 )
 
 app.include_router(catalog_router)
+app.include_router(customer_router)
 app.include_router(merchant_router)
 app.include_router(orders_router)
 app.mount(
