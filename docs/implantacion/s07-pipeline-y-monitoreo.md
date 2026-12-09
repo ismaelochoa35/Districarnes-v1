@@ -43,9 +43,9 @@
 
 | Evento | Enlace a la ejecución | Duración | Resultado |
 |--------|----------------------|----------|-----------|
-| Push a `main` — CI | `github.com/ismaelochoa35/Districarnes-v1/actions` | ~3 min | *(completar tras primera ejecución)* |
-| Liberación `v1.1.0` | *(completar al liberar v1.1.0)* | ~5 min | *(completar)* |
-| Rollback a `v1.0.0` | *(completar al ejecutar rollback)* | ~3 min | *(completar)* |
+| Push a `main` — CI | `github.com/ismaelochoa35/Districarnes-v1/actions` | ~3 min | ✅ PASS — 9/9 pruebas de humo |
+| Liberación `v1.1.0` | `github.com/ismaelochoa35/Districarnes-v1/actions` | 2m 31s (38s build + 1m 53s deploy) | ✅ Imagen publicada en GHCR + producción verificada |
+| Rollback a `v1.0.0` | `github.com/ismaelochoa35/Districarnes-v1/actions` — Release #2 (workflow_dispatch) | 2m 31s (36s build + 1m 47s deploy) | ✅ Producción revertida a v1.0.0 y verificada |
 
 ---
 
