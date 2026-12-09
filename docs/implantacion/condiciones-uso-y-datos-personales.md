@@ -106,6 +106,8 @@ Este borrador no constituye aprobación legal ni reemplaza la revisión del resp
 | Dato de revisión | Registro |
 |---|---|
 | Nombre y cargo de la persona responsable | Ismael Segundo Ochoa Gonzales — responsable del proyecto (identidad indicada el 2026-12-09) |
-| Fecha de revisión del documento | Pendiente |
-| Decisión (aprobado / requiere ajustes) | Pendiente de confirmación expresa |
-| Observaciones o ajustes solicitados | Pendiente |
+| Fecha de revisión del documento | 2026-12-09 |
+| Decisión (aprobado / requiere ajustes) | Aprobado por el responsable del proyecto |
+| Observaciones o ajustes solicitados | Ninguna, según confirmación del responsable |
+
+Esta aprobación registra la revisión operativa del responsable del proyecto; no constituye un dictamen jurídico.

@@ -9,7 +9,7 @@
 
 La verificación local y la ejecución CI #13 aprobaron las 94 pruebas backend, el mínimo de 80 % de cobertura, Ruff, ESLint y el build frontend. La consulta pública de solo lectura confirmó frontend y API por HTTPS, el origen CORS del frontend y las rutas públicas de tiendas/catálogo; la API reportó MySQL sano. No se escribieron datos ni se crearon pedidos en producción.
 
-La evidencia no cierra por sí sola toda la aceptación: falta confirmar en el proveedor la configuración separada por ambiente, las migraciones aplicadas y la revisión activa; resolver la discrepancia de versión documentada; obtener la revisión del responsable sobre las condiciones de uso y tratamiento de datos; decidir si se requiere staging y cómo atender la limitación SMTP conocida.
+La evidencia no cierra por sí sola toda la aceptación: falta confirmar en el proveedor la configuración separada por ambiente, las migraciones aplicadas y la revisión activa, y resolver la discrepancia de versión documentada. El responsable del proyecto aprobó las condiciones de uso y tratamiento de datos; staging se declaró no requerido para esta demostración y SMTP se aceptó como limitación conocida.
 
 ## 2. Herramientas y resultados
 
@@ -103,7 +103,7 @@ Esto comprueba conectividad y lectura de catálogo entre el frontend publicado y
 | Alta | El healthcheck actual indica `1.0.0`, mientras el acta histórica registra la etiqueta `v1.1.0` | Pendiente | Confirmar en Render el commit/etiqueta activa y alinear la identificación de versión |
 | Alta | La salud pública está confirmada, pero no se verificó en el panel la separación efectiva de variables por ambiente | Pendiente de evidencia | Adjuntar captura del proveedor ocultando valores sensibles |
 | Alta | No se obtuvo evidencia del estado de las migraciones en producción | Pendiente de acceso | Adjuntar historial o salida de migraciones del proveedor, sin exponer credenciales |
-| Alta | El documento de condiciones de uso y datos requiere revisión del responsable legal o administrativo | Pendiente de aprobación responsable | Registrar persona revisora, fecha, decisión y observaciones |
+| Alta | El documento de condiciones de uso y datos personales | Aprobado por el responsable del proyecto, 2026-12-09; no es dictamen jurídico | Conservar el registro de aprobación y realizar revisión legal si se requiere para operación comercial |
 | Media | Los manuales no contienen capturas nuevas vinculadas a la aplicación activa | Pendiente | Capturar la versión actual y anexar imágenes en ambos manuales |
 | Media | Render free tier tiene registrada una limitación de SMTP saliente | Aceptada como limitación conocida por el responsable del proyecto, 2026-12-09 | Mantener la observación en la entrega; migrar a un proveedor por API si se requiere correo funcional |
 | Media | Staging independiente para la demostración | Decidido: no se requiere, según responsable del proyecto, 2026-12-09 | Mantener separados los datos/configuración local y producción; no declarar staging desplegado |
@@ -120,4 +120,4 @@ Esto comprueba conectividad y lectura de catálogo entre el frontend publicado y
 
 ## 9. Conclusión
 
-Los controles locales y CI cumplen el umbral acordado: **94 pruebas aprobadas, 80.4 % de cobertura de líneas, Ruff y ESLint aprobados, build frontend y prueba de humo exitosos**. La publicación tiene disponibilidad HTTPS, conexión a MySQL y una ruta pública de lectura frontend-API verificadas en la fecha indicada. Para cerrar los ítems tratados faltan la revisión expresa del documento de datos, la evidencia del panel y migraciones, y la reconciliación de la versión desplegada con el acta histórica. Staging no se requiere para esta demostración y SMTP queda aceptado como limitación conocida por decisión del responsable del proyecto.
+Los controles locales y CI cumplen el umbral acordado: **94 pruebas aprobadas, 80.4 % de cobertura de líneas, Ruff y ESLint aprobados, build frontend y prueba de humo exitosos**. La publicación tiene disponibilidad HTTPS, conexión a MySQL y una ruta pública de lectura frontend-API verificadas en la fecha indicada. Para cerrar los ítems tratados faltan la evidencia del panel y migraciones, y la reconciliación de la versión desplegada con el acta histórica. Las condiciones de uso fueron aprobadas por el responsable, staging no se requiere para esta demostración y SMTP queda aceptado como limitación conocida.
