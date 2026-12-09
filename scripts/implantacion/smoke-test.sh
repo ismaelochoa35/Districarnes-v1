@@ -1,4 +1,4 @@
-#!/usr/bin/env bash
+﻿#!/usr/bin/env bash
 # =============================================================================
 # smoke-test.sh — Districarnes IMO
 # Verifica que los endpoints críticos respondan correctamente tras un despliegue.
@@ -54,14 +54,17 @@ echo "  API URL     : $API_URL"
 echo "  Frontend URL: $FRONTEND_URL"
 
 echo -e "\n${BOLD}1. API${RESET}"
-check "Health check"              "$API_URL/health"                          200  '"status":"ok"'
-check "Documentación OpenAPI"     "$API_URL/docs"                            200  "Districarnes"
-check "Listado de tiendas"        "$API_URL/api/v1/catalog/stores"           200  ""
-check "Categorías del catálogo"   "$API_URL/api/v1/catalog/categories"       200  ""
-check "Sesión sin cookie → 401"   "$API_URL/api/v1/merchant/auth/me"         401  ""
+check "Health check — servidor"           "$API_URL/health"                          200  '"status":"ok"'
+check "Health check — base de datos"      "$API_URL/health"                          200  '"database"'
+check "Documentación OpenAPI"             "$API_URL/docs"                            200  "Districarnes"
+check "Listado de tiendas"                "$API_URL/api/v1/stores"                   200  ""
+check "Sesión sin cookie → 401"           "$API_URL/api/v1/merchant/auth/me"         401  ""
+check "Tiendas tienen campo name"         "$API_URL/api/v1/stores"                   200  '"name"'
+check "Tiendas tienen campo slug"         "$API_URL/api/v1/stores"                   200  "slug"
+check "Categorías (requiere sesión) → 401" "$API_URL/api/v1/merchant/categories"    401  ""
 
 echo -e "\n${BOLD}2. Frontend${RESET}"
-check "Página principal"          "$FRONTEND_URL/"                           200  ""
+check "Página principal"                  "$FRONTEND_URL/"                           200  ""
 
 echo -e "\n${BOLD}── Resumen ──${RESET}"
 echo -e "  ${GREEN}PASS: $PASS${RESET}   ${RED}FAIL: $FAIL${RESET}"

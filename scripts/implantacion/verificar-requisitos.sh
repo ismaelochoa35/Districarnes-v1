@@ -1,4 +1,4 @@
-#!/usr/bin/env bash
+﻿#!/usr/bin/env bash
 # =============================================================================
 # verificar-requisitos.sh — Districarnes IMO
 # Verifica los requisitos mínimos de hardware y software del proyecto.

@@ -23,6 +23,11 @@ services:
       MIGRATIONS_DIR: /migrations
     volumes:
       - ./database/migrations:/migrations:ro
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
 
   backend:
     image: ghcr.io/ismaelochoa35/districarnes-backend:${APP_VERSION:-latest}
@@ -60,6 +65,11 @@ services:
       timeout: 5s
       retries: 5
       start_period: 10s
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
 
   frontend:
     image: ghcr.io/ismaelochoa35/districarnes-frontend:${APP_VERSION:-latest}
@@ -78,6 +88,11 @@ services:
       timeout: 5s
       retries: 5
       start_period: 5s
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
 
 volumes:
   store_media:

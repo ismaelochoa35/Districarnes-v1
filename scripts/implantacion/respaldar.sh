@@ -1,4 +1,4 @@
-#!/usr/bin/env bash
+﻿#!/usr/bin/env bash
 # =============================================================================
 # respaldar.sh — Districarnes IMO
 # Genera un volcado completo de la base de datos y una copia de los volúmenes
