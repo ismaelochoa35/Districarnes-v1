@@ -1,0 +1,74 @@
+name: CI
+
+on:
+  push:
+    branches: [main, develop]
+  pull_request:
+    branches: [main]
+
+jobs:
+  prueba-de-humo:
+    name: Construir y prueba de humo
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Construir imagen del backend
+        run: |
+          docker build \
+            --file BACKEND/Dockerfile \
+            --tag districarnes-backend:ci \
+            ./BACKEND
+
+      - name: Levantar stack de prueba
+        run: |
+          docker compose \
+            -f compose.yaml \
+            up -d --wait
+        env:
+          MYSQL_DATABASE: districarnes
+          MYSQL_USER: districarnes_app
+          MYSQL_PASSWORD: ci-password
+          MYSQL_ROOT_PASSWORD: ci-root-password
+          DB_HOST: database
+          DB_PORT: "3306"
+          DB_USER: districarnes_app
+          DB_PASSWORD: ci-password
+          DB_NAME: districarnes
+          CORS_ORIGINS: http://localhost:5173
+          COOKIE_SECURE: "false"
+          FRONTEND_URL: http://localhost:5173
+          SMTP_HOST: ""
+          SMTP_PORT: "587"
+          SMTP_USER: ""
+          SMTP_PASSWORD: ""
+          SMTP_FROM: ""
+          SMTP_USE_TLS: "false"
+
+      - name: Esperar que el backend esté sano
+        run: |
+          for i in $(seq 1 30); do
+            STATUS=$(curl -s -o /dev/null -w "%{http_code}" http://localhost:8000/health)
+            if [ "$STATUS" = "200" ]; then
+              echo "Backend sano después de ${i}s"
+              break
+            fi
+            sleep 2
+          done
+
+      - name: Prueba de humo
+        run: |
+          API_URL=http://localhost:8000 \
+          FRONTEND_URL=http://localhost:5173 \
+          bash scripts/implantacion/smoke-test.sh http://localhost:8000
+
+      - name: Bajar stack
+        if: always()
+        run: docker compose down -v
+        env:
+          MYSQL_DATABASE: districarnes
+          MYSQL_USER: districarnes_app
+          MYSQL_PASSWORD: ci-password
+          MYSQL_ROOT_PASSWORD: ci-root-password
