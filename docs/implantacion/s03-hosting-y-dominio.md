@@ -6,7 +6,9 @@
 | Equipo   | Ismael Ochoa                 |
 | Fecha    | 2026-07-15                   |
 
-> ⚠️ Los nombres de dominio y URLs de Render son placeholders (`districarnes.com`, `districarnes-api.onrender.com`). Se actualizan en la semana 4 tras el despliegue real.
+> ⚠️ Los nombres de dominio son placeholders (`districarnes.com`). Las URLs de Render ya están confirmadas:
+> - Frontend: `https://districarnes-frontend.onrender.com`
+> - Backend: `https://districarnes-backend.onrender.com`
 
 ---
 
@@ -46,7 +48,7 @@ Una vez apuntado el dominio al proveedor, se configuran estos registros en el pa
 | Nombre | Tipo | Valor | TTL | Propósito |
 |--------|------|-------|-----|-----------|
 | `@` | CNAME | `<proyecto>.onrender.com` | 3600 | Sitio frontend principal |
-| `api` | CNAME | `districarnes-api.onrender.com` | 3600 | API backend |
+| `api` | CNAME | `districarnes-backend.onrender.com` | 3600 | API backend |
 | `www` | CNAME | `districarnes.com` | 3600 | Redirige www al dominio raíz |
 | `@` | TXT | `v=spf1 include:_spf.render.com ~all` | 3600 | SPF para correos transaccionales |
 

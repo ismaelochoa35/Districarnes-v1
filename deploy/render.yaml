@@ -23,11 +23,11 @@ services:
       - key: DB_NAME
         sync: false
       - key: CORS_ORIGINS
-        sync: false
+        value: "https://districarnes-frontend.onrender.com"
       - key: COOKIE_SECURE
         value: "true"
       - key: FRONTEND_URL
-        sync: false
+        value: "https://districarnes-frontend.onrender.com"
       - key: SMTP_HOST
         sync: false
       - key: SMTP_PORT
