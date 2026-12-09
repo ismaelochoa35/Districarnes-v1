@@ -1,0 +1,56 @@
+name: Reporte de falla
+description: Reporta un error o falla en el sistema
+title: "[FALLA] "
+labels: ["falla", "pendiente"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Gracias por reportar. Completa todos los campos para agilizar la atención.
+
+  - type: dropdown
+    id: prioridad
+    attributes:
+      label: Prioridad
+      options:
+        - "P1 — Sistema caído, nadie puede operar"
+        - "P2 — Función crítica degradada"
+        - "P3 — Falla menor con alternativa"
+        - "P4 — Mejora o consulta"
+    validations:
+      required: true
+
+  - type: textarea
+    id: descripcion
+    attributes:
+      label: ¿Qué está pasando?
+      placeholder: Describe el problema con detalle
+    validations:
+      required: true
+
+  - type: textarea
+    id: pasos
+    attributes:
+      label: Pasos para reproducirlo
+      placeholder: "1. Ir a...\n2. Hacer clic en...\n3. Ver el error..."
+    validations:
+      required: true
+
+  - type: textarea
+    id: esperado
+    attributes:
+      label: ¿Qué debería pasar?
+    validations:
+      required: true
+
+  - type: textarea
+    id: capturas
+    attributes:
+      label: Capturas o logs
+      description: Pega capturas de pantalla o mensajes de error aquí
+
+  - type: input
+    id: version
+    attributes:
+      label: Versión del software
+      placeholder: ej. v1.1.0
