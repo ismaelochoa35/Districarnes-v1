@@ -137,6 +137,7 @@ Render conserva todos los deploys anteriores. Para revertir: panel del servicio 
 | Límite | Detalle | Fuente |
 |--------|---------|--------|
 | Web Service free — arranque en frío | El backend se suspende tras 15 min sin tráfico; el primer request tarda ~30 s | render.com/docs, consultado 2026-07-15 |
+| Web Service free — SMTP bloqueado | Render bloquea conexiones SMTP salientes (puerto 587) en el plan gratuito; el envío de correos de verificación requiere plan pagado ($7/mes) o migrar a una API HTTP como Brevo | render.com/docs/outbound-smtp, consultado 2026-07-15 |
 | Static Site free | Sin límite de ancho de banda para sitios estáticos | render.com/pricing, consultado 2026-07-15 |
 | Aiven developer-1 — $5/mes tras prueba | 1 CPU, 1 GB RAM, 8 GB storage; créditos de $50 USD por 30 días | aiven.io/pricing, consultado 2026-07-15 |
 
