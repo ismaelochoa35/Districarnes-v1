@@ -7,7 +7,7 @@
 
 ## 1. Resumen
 
-La verificación local aprobó las 94 pruebas backend, alcanzó 80.4 % de cobertura de líneas del código de ejecución, pasó Ruff y ESLint y produjo el build frontend. La consulta pública de solo lectura confirmó frontend y API por HTTPS, el origen CORS del frontend y las rutas públicas de tiendas/catálogo; la API reportó MySQL sano. No se escribieron datos ni se crearon pedidos en producción.
+La verificación local y la ejecución CI #13 aprobaron las 94 pruebas backend, el mínimo de 80 % de cobertura, Ruff, ESLint y el build frontend. La consulta pública de solo lectura confirmó frontend y API por HTTPS, el origen CORS del frontend y las rutas públicas de tiendas/catálogo; la API reportó MySQL sano. No se escribieron datos ni se crearon pedidos en producción.
 
 La evidencia no cierra por sí sola toda la aceptación: falta confirmar en el proveedor la configuración separada por ambiente, las migraciones aplicadas y la revisión activa; resolver la discrepancia de versión documentada; obtener la revisión del responsable sobre las condiciones de uso y tratamiento de datos; decidir si se requiere staging y cómo atender la limitación SMTP conocida.
 
@@ -65,7 +65,7 @@ pnpm lint
 pnpm build
 ```
 
-ESLint no reportó errores y Vite completó el build de producción. El árbol de trabajo incluye un job de calidad en CI para estos controles; su ejecución local está aprobada, pero GitHub todavía debe ejecutar la versión actualizada del workflow para que exista evidencia remota de Ruff, pruebas y cobertura.
+ESLint no reportó errores y Vite completó el build de producción. GitHub Actions CI #13 ejecutó y aprobó Ruff, pruebas y cobertura backend (mínimo 80 %), ESLint y build frontend para el commit `1a00292cd851142b88db337cb41cccfa0a6e0277`.
 
 ## 5. Verificación pública e integración de solo lectura
 
@@ -107,7 +107,7 @@ Esto comprueba conectividad y lectura de catálogo entre el frontend publicado y
 | Media | Los manuales no contienen capturas nuevas vinculadas a la aplicación activa | Pendiente | Capturar la versión actual y anexar imágenes en ambos manuales |
 | Media | Render free tier tiene registrada una limitación de SMTP saliente | Aceptada como limitación conocida por el responsable del proyecto, 2026-12-09 | Mantener la observación en la entrega; migrar a un proveedor por API si se requiere correo funcional |
 | Media | Staging independiente para la demostración | Decidido: no se requiere, según responsable del proyecto, 2026-12-09 | Mantener separados los datos/configuración local y producción; no declarar staging desplegado |
-| Media | La ejecución remota CI más reciente terminó correctamente, pero ejecutó el job de construcción y prueba de humo, no el nuevo job local de calidad | Evidencia parcial | Publicar el cambio del workflow con autorización y conservar una ejecución que incluya análisis y cobertura |
+| Media | Ejecución CI #13 del commit de entrega | Aprobada | Conservar el [resultado de GitHub Actions](https://github.com/ismaelochoa35/Districarnes-v1/actions/runs/48428833599) como evidencia |
 
 ## 8. Defectos resueltos y controles añadidos
 
@@ -116,8 +116,8 @@ Esto comprueba conectividad y lectura de catálogo entre el frontend publicado y
 - Se corrigieron hallazgos de ESLint en elementos JSX y dependencias de `useMemo`.
 - Se configuraron cobertura, Ruff, ESLint, build y pruebas como puertas del workflow de CI.
 - El workflow exige un mínimo de 80 % de cobertura backend.
-- La [ejecución remota CI #11](https://github.com/ismaelochoa35/Districarnes-v1/actions/runs/48408684413) terminó correctamente para el commit `56354a65f09c9e091e4a28a04c9b53a61fa2b3dc` (2026-12-09); sus jobs corresponden a construcción y prueba de humo. No se considera evidencia remota del job de calidad añadido en el árbol local de trabajo.
+- La [ejecución remota CI #13](https://github.com/ismaelochoa35/Districarnes-v1/actions/runs/48428833599) terminó correctamente para el commit `1a00292cd851142b88db337cb41cccfa0a6e0277` (2026-12-09): aprobaron análisis estático Python y JavaScript, 94 pruebas, cobertura mínima del 80 %, build frontend y prueba de humo.
 
 ## 9. Conclusión
 
-Los controles locales de calidad cumplen el umbral acordado: **94 pruebas aprobadas, 80.4 % de cobertura de líneas, Ruff y ESLint aprobados y build frontend exitoso**. La publicación tiene disponibilidad HTTPS, conexión a MySQL y una ruta pública de lectura frontend-API verificadas en la fecha indicada. Para cerrar la evidencia de los ítems tratados faltan la revisión responsable del documento de datos, la evidencia del panel y migraciones, la reconciliación de versión, la decisión sobre staging, una ejecución remota del job de calidad actualizado y la aceptación o corrección de SMTP.
+Los controles locales y CI cumplen el umbral acordado: **94 pruebas aprobadas, 80.4 % de cobertura de líneas, Ruff y ESLint aprobados, build frontend y prueba de humo exitosos**. La publicación tiene disponibilidad HTTPS, conexión a MySQL y una ruta pública de lectura frontend-API verificadas en la fecha indicada. Para cerrar los ítems tratados faltan la revisión expresa del documento de datos, la evidencia del panel y migraciones, y la reconciliación de la versión desplegada con el acta histórica. Staging no se requiere para esta demostración y SMTP queda aceptado como limitación conocida por decisión del responsable del proyecto.
