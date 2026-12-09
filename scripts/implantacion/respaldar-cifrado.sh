@@ -139,5 +139,8 @@ if (( ERRORS > 0 )); then
     exit 1
 else
     echo "$LOG_PREFIX OK: respaldo completado sin errores"
+    # Latido a Uptime Kuma
+    HEARTBEAT_URL="${UPTIME_KUMA_HEARTBEAT_URL:-http://localhost:3001/api/push/JGQVoxUmZn?status=up&msg=OK&ping=}"
+    curl -s "$HEARTBEAT_URL" > /dev/null 2>&1 && echo "$LOG_PREFIX INFO: latido enviado a Uptime Kuma"
     exit 0
 fi
