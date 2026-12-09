@@ -1,0 +1,46 @@
+# deploy/render.yaml — Blueprint de Render
+# Despliega el backend como Web Service.
+# El frontend se despliega como Static Site desde el panel de Render
+# (ver docs/implantacion/s04-procedimiento-despliegue.md).
+
+services:
+  - type: web
+    name: districarnes-backend
+    runtime: docker
+    dockerfilePath: ./BACKEND/Dockerfile
+    dockerContext: ./BACKEND
+    plan: free
+    healthCheckPath: /health
+    envVars:
+      - key: DB_HOST
+        sync: false
+      - key: DB_PORT
+        sync: false
+      - key: DB_USER
+        sync: false
+      - key: DB_PASSWORD
+        sync: false
+      - key: DB_NAME
+        sync: false
+      - key: CORS_ORIGINS
+        sync: false
+      - key: COOKIE_SECURE
+        value: "true"
+      - key: FRONTEND_URL
+        sync: false
+      - key: SMTP_HOST
+        sync: false
+      - key: SMTP_PORT
+        value: "587"
+      - key: SMTP_USER
+        sync: false
+      - key: SMTP_PASSWORD
+        sync: false
+      - key: SMTP_FROM
+        sync: false
+      - key: SMTP_USE_TLS
+        value: "true"
+      - key: MEDIA_DIRECTORY
+        value: /app/media
+      - key: PRIVATE_MEDIA_DIRECTORY
+        value: /app/private-media

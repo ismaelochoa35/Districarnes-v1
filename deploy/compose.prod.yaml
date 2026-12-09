@@ -1,0 +1,84 @@
+# deploy/compose.prod.yaml
+# Compose para servidor Linux propio con base de datos en Aiven.
+# Uso:
+#   cd /opt/districarnes
+#   docker compose -f deploy/compose.prod.yaml --env-file .env up -d
+#
+# Requisitos:
+#   - .env con las variables de deploy/env.prod.example
+#   - Caddy instalado en el host (o usar compose.caddy.yaml)
+
+services:
+  migrate:
+    image: ghcr.io/ismaelochoa35/districarnes-backend:${APP_VERSION:-latest}
+    command: ["python", "-m", "app.migrations"]
+    restart: "no"
+    environment:
+      DB_HOST: ${DB_HOST}
+      DB_PORT: ${DB_PORT}
+      DB_USER: ${DB_USER}
+      DB_PASSWORD: ${DB_PASSWORD}
+      DB_NAME: ${DB_NAME}
+      DB_SSL_CA: ${DB_SSL_CA:-}
+      MIGRATIONS_DIR: /migrations
+    volumes:
+      - ./database/migrations:/migrations:ro
+
+  backend:
+    image: ghcr.io/ismaelochoa35/districarnes-backend:${APP_VERSION:-latest}
+    restart: unless-stopped
+    environment:
+      DB_HOST: ${DB_HOST}
+      DB_PORT: ${DB_PORT}
+      DB_USER: ${DB_USER}
+      DB_PASSWORD: ${DB_PASSWORD}
+      DB_NAME: ${DB_NAME}
+      DB_SSL_CA: ${DB_SSL_CA:-}
+      CORS_ORIGINS: ${CORS_ORIGINS}
+      COOKIE_SECURE: ${COOKIE_SECURE:-true}
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      SMTP_FROM: ${SMTP_FROM:-}
+      SMTP_USE_TLS: ${SMTP_USE_TLS:-true}
+      FRONTEND_URL: ${FRONTEND_URL}
+      MEDIA_DIRECTORY: /app/media
+      PRIVATE_MEDIA_DIRECTORY: /app/private-media
+    volumes:
+      - store_media:/app/media
+      - private_store_media:/app/private-media
+    ports:
+      - "127.0.0.1:8000:8000"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "python", "-c",
+             "from urllib.request import urlopen; urlopen('http://127.0.0.1:8000/health', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+  frontend:
+    image: ghcr.io/ismaelochoa35/districarnes-frontend:${APP_VERSION:-latest}
+    restart: unless-stopped
+    environment:
+      VITE_API_URL: ${FRONTEND_URL:-https://districarnes.com}
+    ports:
+      - "127.0.0.1:5173:5173"
+    depends_on:
+      backend:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e",
+             "fetch('http://127.0.0.1:5173/').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 5s
+
+volumes:
+  store_media:
+  private_store_media:
