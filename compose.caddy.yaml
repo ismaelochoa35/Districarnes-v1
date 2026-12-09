@@ -1,0 +1,27 @@
+# compose.caddy.yaml — Reverse proxy local con Caddy
+# Usar junto al compose principal:
+#   docker compose -f compose.yaml -f compose.caddy.yaml up -d
+#
+# Solo para desarrollo local y servidor propio.
+# En producción con Render este archivo no se usa.
+
+services:
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      backend:
+        condition: service_healthy
+      frontend:
+        condition: service_healthy
+
+volumes:
+  caddy_data:
+  caddy_config:

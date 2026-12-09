@@ -43,12 +43,6 @@ services:
       database:
         condition: service_healthy
 
-  mailpit:
-    image: axllent/mailpit:v1.27.8
-    restart: unless-stopped
-    ports:
-      - "${MAILPIT_HOST_BIND:-127.0.0.1}:8025:8025"
-
   backend:
     build:
       context: ./BACKEND
@@ -62,8 +56,8 @@ services:
       DB_NAME: ${MYSQL_DATABASE:?Set MYSQL_DATABASE in .env}
       CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:8080,http://127.0.0.1:8080,http://localhost:5173,http://127.0.0.1:5173}
       COOKIE_SECURE: ${COOKIE_SECURE:-false}
-      SMTP_HOST: ${SMTP_HOST:-mailpit}
-      SMTP_PORT: ${SMTP_PORT:-1025}
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-587}
       SMTP_USER: ${SMTP_USER:-}
       SMTP_PASSWORD: ${SMTP_PASSWORD:-}
       SMTP_FROM: ${SMTP_FROM:-no-reply@districarnes.local}
@@ -81,8 +75,6 @@ services:
         condition: service_healthy
       migrate:
         condition: service_completed_successfully
-      mailpit:
-        condition: service_started
     healthcheck:
       test:
         [

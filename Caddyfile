@@ -1,0 +1,20 @@
+# Caddyfile — Districarnes IMO
+# Uso local:  docker compose -f compose.yaml -f compose.caddy.yaml up -d
+# Uso producción (servidor propio): reemplazar districarnes.local por el dominio real
+#                                   y cambiar "tls internal" por "tls <email>"
+#
+# Nombres de dominio: placeholders — actualizar tras compra del dominio real.
+
+# ── Frontend ──────────────────────────────────────────────────────────────────
+districarnes.local {
+    tls internal
+
+    reverse_proxy frontend:5173
+}
+
+# ── API ───────────────────────────────────────────────────────────────────────
+api.districarnes.local {
+    tls internal
+
+    reverse_proxy backend:8000
+}
