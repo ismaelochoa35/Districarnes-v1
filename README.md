@@ -101,3 +101,15 @@ pnpm build
 ```
 
 Los manuales de `docs/manual_visual/` describen el POS anterior; la aplicación activa está en `FRONTEND/`.
+
+## Documentación de cierre
+
+- [Plan de implantación](docs/implantacion/plan-implantacion.md)
+- [Condiciones de uso y tratamiento de datos personales](docs/implantacion/condiciones-uso-y-datos-personales.md)
+- [Plan de despliegue y ambientes](docs/implantacion/plan-despliegue-ambientes.md)
+- [Manual técnico](docs/manual_visual/manual-tecnico.md)
+- [Manual de usuario](docs/manual_visual/manual-usuario.md)
+- [Plan de aseguramiento de calidad](docs/calidad/plan-aseguramiento-calidad.md)
+- [Informe final de verificación de calidad](docs/calidad/informe-verificacion-calidad.md)
+- [Requisitos del sistema](docs/requisitos/README.md)
+- [Diagramas del sistema](docs/diagramas/README.md)
