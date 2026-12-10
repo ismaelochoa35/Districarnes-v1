@@ -1,6 +1,6 @@
 # Requisitos no funcionales — Districarnes IMO
 
-**Proyecto:** Districarnes IMO | **Versión de referencia:** 1.1.0 | **Fecha:** 9 de diciembre de 2026
+**Proyecto:** Districarnes IMO | **Versión del documento:** 1.1.0 | **Sistema de referencia:** 1.0.0 | **Fecha:** 9 de diciembre de 2026
 
 Los requisitos no funcionales establecen atributos de calidad y restricciones generales del sistema. Se consolidaron requisitos similares para evitar contar como requisitos separados detalles que forman parte de una misma cualidad.
 

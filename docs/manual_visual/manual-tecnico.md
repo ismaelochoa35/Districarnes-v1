@@ -1,6 +1,6 @@
 # Manual técnico — Districarnes IMO
 
-**Versión del sistema:** 1.1.0 | **Fecha:** 2026-12-09
+**Versión del sistema documentado:** 1.0.0 | **Versión documental:** 1.1.0 | **Fecha:** 2026-12-09
 
 ## 1. Arquitectura
 

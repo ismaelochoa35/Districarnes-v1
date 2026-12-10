@@ -1,6 +1,6 @@
 # Manual de usuario — Districarnes IMO
 
-**Versión del sistema:** 1.1.0 | **Proyecto:** Plataforma web para consultar carnicerías, catálogos y pedidos | **Fecha de preparación:** 9 de diciembre de 2026
+**Versión del sistema documentado:** 1.0.0 | **Versión documental:** 1.1.0 | **Proyecto:** Plataforma web para consultar carnicerías, catálogos y pedidos | **Fecha de preparación:** 9 de diciembre de 2026
 
 ---
 

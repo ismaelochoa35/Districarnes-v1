@@ -7,9 +7,19 @@
 
 ## 1. Resumen
 
-La verificación local y la ejecución CI #13 aprobaron las 94 pruebas backend, el mínimo de 80 % de cobertura, Ruff, ESLint y el build frontend. La consulta pública de solo lectura confirmó frontend y API por HTTPS, el origen CORS del frontend y las rutas públicas de tiendas/catálogo; la API reportó MySQL sano. No se crearon pedidos ni se modificaron datos de negocio en producción; sí se reconciliaron cinco filas de `schema_migrations`, documentadas abajo.
+La verificación local y las ejecuciones CI #13, #18 y #19 aprobaron las 94 pruebas backend, el mínimo de 80 % de cobertura, Ruff, ESLint y el build frontend. CI #18 en `develop` y CI #19 en `main` también aprobaron la construcción de la imagen y la prueba de humo. La consulta pública de solo lectura confirmó frontend y API por HTTPS, el origen CORS del frontend y las rutas públicas de tiendas/catálogo; la API reportó MySQL sano. No se crearon pedidos ni se modificaron datos de negocio en producción; sí se reconciliaron cinco filas de `schema_migrations`, documentadas abajo.
 
 La bitácora de Aiven se reconcilió y la consulta posterior devolvió las 17 versiones. Las cinco entradas que faltaban se agregaron después de comprobar que los resultados de esquema correspondientes ya estaban presentes y que las operaciones de datos pendientes no modificarían filas. No se ejecutaron los cinco archivos SQL; el timestamp nuevo representa la reconciliación del registro, no una ejecución original. La separación de configuración está respaldada por los archivos locales/Render y la verificación pública de healthcheck/CORS. La versión se reconcilió con los registros de release; el responsable aprobó las condiciones de uso, staging se declaró no requerido y SMTP se aceptó como limitación conocida.
+
+## Evidencia para la lista T7
+
+| Ítem | Evidencia |
+|---|---|
+| D1 #2 — Plan de implantación | [Plan de implantación](../implantacion/plan-implantacion.md): secuencia, responsables, entregables y criterios de éxito. |
+| D3 #7 — Despliegue | Verificación pública HTTPS/healthcheck y versión en este informe; [plan de despliegue y ambientes](../implantacion/plan-despliegue-ambientes.md). |
+| D4 #10 — Aseguramiento de calidad | [Plan de aseguramiento de calidad](./plan-aseguramiento-calidad.md): estándares, métricas, herramientas y puerta de liberación. |
+| D4 #11 — Verificación final | Este informe y las ejecuciones CI #18 (`develop`) y #19 (`main`), ambas exitosas. |
+| D2 #3 — Prueba integrada de negocio | Sigue pendiente: no se creó un pedido de producción ni se completó el recorrido autorizado de gestión. |
 
 ## 2. Herramientas y resultados
 
@@ -24,6 +34,8 @@ La bitácora de Aiven se reconcilió y la consulta posterior devolvió las 17 ve
 | API y base de datos desplegadas | **HTTP 200; MySQL `ok`** | `GET /health` por HTTPS el 2026-12-09 |
 | Integración pública de solo lectura | **Aprobada** | Bundle de producción apunta a la API; GET de tiendas y catálogo con CORS del frontend |
 | Último despliegue automatizado registrado | **`v1.0.0`, smoke test 9/9** | Workflow Release #2; commit fuente `3f469843`; Render healthcheck HTTP 200 |
+| CI final `develop` | **Aprobada** | [CI #18](https://github.com/ismaelochoa35/Districarnes-v1/actions/runs/48470734057): análisis, pruebas/cobertura, build y prueba de humo |
+| CI final `main` | **Aprobada** | [CI #19](https://github.com/ismaelochoa35/Districarnes-v1/actions/runs/48470738658): análisis, pruebas/cobertura, build y prueba de humo |
 | Separación de ambientes | **Documentada y comprobada parcialmente** | `.env` local ignorado por Git, `deploy/render.yaml` versionado, healthcheck y CORS públicos |
 
 La cobertura se midió con **Coverage.py**, ejecutando la suite de pruebas automatizadas de Python con `unittest`. Coverage.py registra qué líneas del código de la aplicación se ejecutan mientras corren las pruebas y luego calcula el porcentaje sobre las líneas ejecutables detectadas. El alcance es `BACKEND/app`; se excluyen únicamente `app/create_merchant_admin.py` y `app/seed_demo_merchants.py`, utilidades operativas de administración/carga inicial. La medición es de líneas, no de ramas (`branch = false` en `pyproject.toml`).
@@ -120,7 +132,7 @@ El repositorio contiene 17 migraciones SQL. La [ejecución CI #15](https://githu
 | Alta | El job de migración ya está definido en Release, pero depende de secretos y protección del environment `produccion` | Configuración pendiente | Agregar `DB_HOST`, `DB_PORT`, `DB_USER`, `DB_PASSWORD` y `DB_NAME` como secretos del environment; configurar aprobadores; comprobar la corrida antes de una migración real |
 | Alta | No se ejecutó el recorrido de pedido y gestión en producción | Pendiente de sesión y tienda de prueba autorizadas | Completarlo con propietario autenticado; no usar una carnicería real sin autorización y no simular pagos |
 | Alta | El documento de condiciones de uso y datos personales | Aprobado por el responsable del proyecto, 2026-12-09; no es dictamen jurídico | Conservar el registro de aprobación y realizar revisión legal si se requiere para operación comercial |
-| Media | Los manuales no contienen capturas nuevas vinculadas a la aplicación activa | Pendiente | Capturar la versión actual y anexar imágenes en ambos manuales |
+| Media | Manual visual complementario | Fuera del alcance según indicación de la docente | No generar PDF ni capturas adicionales para este manual |
 | Media | Render free tier tiene registrada una limitación de SMTP saliente | Aceptada como limitación conocida por el responsable del proyecto, 2026-12-09 | Mantener la observación en la entrega; migrar a un proveedor por API si se requiere correo funcional |
 | Media | Staging independiente para la demostración | Decidido: no se requiere, según responsable del proyecto, 2026-12-09 | Mantener separados los datos/configuración local y producción; no declarar staging desplegado |
 | Media | Ejecución CI #13 del commit de entrega | Aprobada | Conservar el [resultado de GitHub Actions](https://github.com/ismaelochoa35/Districarnes-v1/actions/runs/48428833599) como evidencia |
@@ -134,7 +146,8 @@ El repositorio contiene 17 migraciones SQL. La [ejecución CI #15](https://githu
 - El workflow exige un mínimo de 80 % de cobertura backend.
 - La [ejecución remota CI #13](https://github.com/ismaelochoa35/Districarnes-v1/actions/runs/48428833599) terminó correctamente para el commit `1a00292cd851142b88db337cb41cccfa0a6e0277` (2026-12-09): aprobaron análisis estático Python y JavaScript, 94 pruebas, cobertura mínima del 80 %, build frontend y prueba de humo.
 - La [ejecución CI #15](https://github.com/ismaelochoa35/Districarnes-v1/actions/runs/48430367788) levanta el servicio `migrate` sobre MySQL limpio antes del backend; su aprobación valida la cadena en CI, no el estado de Aiven.
+- Las ejecuciones [CI #18 en `develop`](https://github.com/ismaelochoa35/Districarnes-v1/actions/runs/48470734057) y [CI #19 en `main`](https://github.com/ismaelochoa35/Districarnes-v1/actions/runs/48470738658), ambas para el commit `5899b809`, aprobaron análisis estático Python y JavaScript, pruebas y cobertura mínima del 80 %, build frontend, construcción de imagen y prueba de humo.
 
 ## 9. Conclusión
 
-Los controles locales y CI cumplen el umbral acordado: **94 pruebas aprobadas, 80.4 % de cobertura de líneas, Ruff y ESLint aprobados, build frontend y prueba de humo exitosos**. El último release automatizado registrado y el healthcheck público indican `1.0.0`; `v1.1.0` queda identificado como publicación histórica. La configuración separada está respaldada por el `.env` local y el Blueprint de Render, con healthcheck/CORS públicos. En Aiven, las 17 versiones aparecen ahora en `schema_migrations`; cinco fueron reconciliadas después de verificar sus efectos existentes, sin ejecutar sus scripts ni modificar datos de negocio. El workflow Release ya define un job de migración anterior al deploy; falta configurar los secretos y protección de GitHub Environment, y verificar el job antes de la siguiente release.
+Los controles locales y CI cumplen el umbral acordado: **94 pruebas aprobadas, 80.4 % de cobertura de líneas, Ruff y ESLint aprobados, build frontend y prueba de humo exitosos**. Las ejecuciones CI #18 (`develop`) y #19 (`main`) terminaron exitosamente e incluyen construcción de imagen y prueba de humo. El último release automatizado registrado y el healthcheck público indican `1.0.0`; `v1.1.0` queda identificado como publicación histórica. La configuración separada está respaldada por el `.env` local y el Blueprint de Render, con healthcheck/CORS públicos. En Aiven, las 17 versiones aparecen ahora en `schema_migrations`; cinco fueron reconciliadas después de verificar sus efectos existentes, sin ejecutar sus scripts ni modificar datos de negocio. El workflow Release ya define un job de migración anterior al deploy; falta configurar los secretos y protección de GitHub Environment, y verificar el job antes de la siguiente release.

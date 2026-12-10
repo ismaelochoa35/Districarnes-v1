@@ -1,6 +1,6 @@
 # Requisitos funcionales — Districarnes IMO
 
-**Proyecto:** Districarnes IMO | **Versión de referencia:** 1.1.0 | **Fecha:** 9 de diciembre de 2026
+**Proyecto:** Districarnes IMO | **Versión del documento:** 1.1.0 | **Sistema de referencia:** 1.0.0 | **Fecha:** 9 de diciembre de 2026
 
 Los requisitos funcionales describen los servicios y comportamientos que ofrece el sistema. Las restricciones de seguridad, calidad y operación se especifican en el documento de RNF.
 

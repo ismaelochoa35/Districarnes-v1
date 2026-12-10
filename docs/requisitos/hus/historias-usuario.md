@@ -1,6 +1,6 @@
 # Historias de usuario — Districarnes IMO
 
-**Proyecto:** Districarnes IMO | **Versión de referencia:** 1.1.0 | **Fecha:** 9 de diciembre de 2026
+**Proyecto:** Districarnes IMO | **Versión del documento:** 1.1.0 | **Sistema de referencia:** 1.0.0 | **Fecha:** 9 de diciembre de 2026
 
 ---
 

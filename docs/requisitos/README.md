@@ -1,6 +1,6 @@
 # Requisitos del sistema — Districarnes IMO
 
-**Proyecto:** Districarnes IMO | **Versión de referencia:** 1.1.0 | **Fecha:** 9 de diciembre de 2026
+**Proyecto:** Districarnes IMO | **Versión del documento:** 1.1.0 | **Sistema de referencia:** 1.0.0 | **Fecha:** 9 de diciembre de 2026
 
 Esta carpeta reúne los tres artefactos de requisitos del proyecto, separados por tipo y conectados mediante identificadores estables. Las historias referencian RF y RNF; la matriz de trazabilidad relaciona cada historia con los requisitos que la soportan.
 
@@ -14,7 +14,7 @@ Esta carpeta reúne los tres artefactos de requisitos del proyecto, separados po
 
 ## Contexto general
 
-**Proyecto:** Districarnes IMO | **Versión de referencia:** 1.1.0 | **Fecha:** 9 de diciembre de 2026
+**Proyecto:** Districarnes IMO | **Versión del documento:** 1.1.0 | **Sistema de referencia:** 1.0.0 | **Fecha:** 9 de diciembre de 2026
 
 ---
 
