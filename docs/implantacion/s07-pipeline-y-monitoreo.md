@@ -14,7 +14,7 @@
 | Workflow | Evento | Etapas | Resultado |
 |----------|--------|--------|-----------|
 | `ci.yml` | Push a `main` o `develop`, Pull Request a `main` | construir imagen → levantar stack → prueba de humo | check `prueba-de-humo` en verde o rojo |
-| `release.yml` | Etiqueta `vX.Y.Z` o `workflow_dispatch` (rollback) | construir → publicar en GHCR → disparar Render → verificar health → prueba de humo | imagen `ghcr.io/ismaelochoa35/districarnes-backend:X.Y.Z` en producción |
+| `release.yml` | Etiqueta `vX.Y.Z` o `workflow_dispatch` (rollback) | construir → publicar en GHCR → aplicar migraciones pendientes en Aiven → disparar Render → verificar health → prueba de humo | imagen `ghcr.io/ismaelochoa35/districarnes-backend:X.Y.Z` en producción |
 
 **Workflows en el repositorio:**
 - [`.github/workflows/ci.yml`](../../.github/workflows/ci.yml)
@@ -25,7 +25,7 @@
 | Regla | Configuración |
 |-------|---------------|
 | Rama `main` | Pull request obligatorio; check `prueba-de-humo` obligatorio antes de merge |
-| Ambiente `produccion` | Secreto `RENDER_DEPLOY_HOOK_URL` restringido a este ambiente |
+| Ambiente `produccion` | Secretos de Aiven y `RENDER_DEPLOY_HOOK_URL` restringidos a este ambiente; configurar aprobación/revisores antes de habilitar releases |
 | Etiquetas | Solo desde `main`; una etiqueta `vX.Y.Z` dispara el release completo |
 
 ---
@@ -35,7 +35,14 @@
 | Nombre | Tipo | Ámbito | Para qué | Quién lo rota |
 |--------|------|--------|---------|---------------|
 | `RENDER_DEPLOY_HOOK_URL` | Secreto | Ambiente `produccion` | Disparar redespliegue en Render | Ismael Ochoa — regenerar en Render Settings → Deploy Hook |
+| `DB_HOST` | Secreto | Ambiente `produccion` | Host Aiven para ejecutar migraciones versionadas antes del deploy | Administrador de base de datos |
+| `DB_PORT` | Secreto | Ambiente `produccion` | Puerto de Aiven | Administrador de base de datos |
+| `DB_USER` | Secreto | Ambiente `produccion` | Usuario MySQL con permisos requeridos por los scripts de migración | Administrador de base de datos |
+| `DB_PASSWORD` | Secreto | Ambiente `produccion` | Credencial de migración; nunca imprimir en logs | Administrador de base de datos |
+| `DB_NAME` | Secreto | Ambiente `produccion` | Base Aiven objetivo (actualmente `defaultdb`) | Administrador de base de datos |
 | `GITHUB_TOKEN` | Automático (GitHub) | Repositorio | Publicar imagen en GHCR | GitHub (automático) |
+
+El job de migración se ejecuta después de construir la imagen y antes de disparar Render. Si falla, el job de despliegue queda bloqueado. Antes de activar el flujo, confirmar que existe un respaldo reciente de Aiven y configurar protección/aprobación para `produccion`. No ejecutar manualmente los SQL ni editar `schema_migrations` para ocultar fallos; los registros históricos reconciliados en diciembre de 2026 son una excepción documentada porque sus postcondiciones ya se comprobaron en producción.
 
 ---
 

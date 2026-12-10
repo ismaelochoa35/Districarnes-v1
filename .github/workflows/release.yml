@@ -55,11 +55,59 @@ jobs:
             ghcr.io/${{ github.repository_owner }}/districarnes-backend:${{ steps.version.outputs.version }}
             ghcr.io/${{ github.repository_owner }}/districarnes-backend:latest
 
+  migrar-produccion:
+    name: Aplicar migraciones de Aiven
+    runs-on: ubuntu-latest
+    environment: produccion
+    needs: construir-y-publicar
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Configurar Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Instalar uv
+        uses: astral-sh/setup-uv@v6
+
+      - name: Verificar secretos de conexión
+        env:
+          DB_HOST: ${{ secrets.DB_HOST }}
+          DB_PORT: ${{ secrets.DB_PORT }}
+          DB_USER: ${{ secrets.DB_USER }}
+          DB_PASSWORD: ${{ secrets.DB_PASSWORD }}
+          DB_NAME: ${{ secrets.DB_NAME }}
+        run: |
+          : "${DB_HOST:?Falta el secreto DB_HOST en el environment produccion}"
+          : "${DB_PORT:?Falta el secreto DB_PORT en el environment produccion}"
+          : "${DB_USER:?Falta el secreto DB_USER en el environment produccion}"
+          : "${DB_PASSWORD:?Falta el secreto DB_PASSWORD en el environment produccion}"
+          : "${DB_NAME:?Falta el secreto DB_NAME en el environment produccion}"
+
+      - name: Instalar dependencias del backend
+        run: uv sync --locked --no-dev
+        working-directory: BACKEND
+
+      - name: Aplicar migraciones pendientes
+        env:
+          DB_HOST: ${{ secrets.DB_HOST }}
+          DB_PORT: ${{ secrets.DB_PORT }}
+          DB_USER: ${{ secrets.DB_USER }}
+          DB_PASSWORD: ${{ secrets.DB_PASSWORD }}
+          DB_NAME: ${{ secrets.DB_NAME }}
+        run: uv run --locked python -m app.migrations
+        working-directory: BACKEND
+
   desplegar-en-render:
     name: Desplegar en Render y verificar
     runs-on: ubuntu-latest
     environment: produccion
-    needs: construir-y-publicar
+    needs:
+      - construir-y-publicar
+      - migrar-produccion
 
     steps:
       - name: Checkout

@@ -7,9 +7,9 @@
 
 ## 1. Resumen
 
-La verificación local y la ejecución CI #13 aprobaron las 94 pruebas backend, el mínimo de 80 % de cobertura, Ruff, ESLint y el build frontend. La consulta pública de solo lectura confirmó frontend y API por HTTPS, el origen CORS del frontend y las rutas públicas de tiendas/catálogo; la API reportó MySQL sano. No se escribieron datos ni se crearon pedidos en producción.
+La verificación local y la ejecución CI #13 aprobaron las 94 pruebas backend, el mínimo de 80 % de cobertura, Ruff, ESLint y el build frontend. La consulta pública de solo lectura confirmó frontend y API por HTTPS, el origen CORS del frontend y las rutas públicas de tiendas/catálogo; la API reportó MySQL sano. No se crearon pedidos ni se modificaron datos de negocio en producción; sí se reconciliaron cinco filas de `schema_migrations`, documentadas abajo.
 
-La evidencia no cierra por sí sola toda la aceptación: falta confirmar en el proveedor la configuración separada por ambiente, las migraciones aplicadas y la revisión activa, y resolver la discrepancia de versión documentada. El responsable del proyecto aprobó las condiciones de uso y tratamiento de datos; staging se declaró no requerido para esta demostración y SMTP se aceptó como limitación conocida.
+La bitácora de Aiven se reconcilió y la consulta posterior devolvió las 17 versiones. Las cinco entradas que faltaban se agregaron después de comprobar que los resultados de esquema correspondientes ya estaban presentes y que las operaciones de datos pendientes no modificarían filas. No se ejecutaron los cinco archivos SQL; el timestamp nuevo representa la reconciliación del registro, no una ejecución original. La separación de configuración está respaldada por los archivos locales/Render y la verificación pública de healthcheck/CORS. La versión se reconcilió con los registros de release; el responsable aprobó las condiciones de uso, staging se declaró no requerido y SMTP se aceptó como limitación conocida.
 
 ## 2. Herramientas y resultados
 
@@ -23,6 +23,8 @@ La evidencia no cierra por sí sola toda la aceptación: falta confirmar en el p
 | Frontend desplegado | **HTTP 200** | HTTPS validado el 2026-12-09 |
 | API y base de datos desplegadas | **HTTP 200; MySQL `ok`** | `GET /health` por HTTPS el 2026-12-09 |
 | Integración pública de solo lectura | **Aprobada** | Bundle de producción apunta a la API; GET de tiendas y catálogo con CORS del frontend |
+| Último despliegue automatizado registrado | **`v1.0.0`, smoke test 9/9** | Workflow Release #2; commit fuente `3f469843`; Render healthcheck HTTP 200 |
+| Separación de ambientes | **Documentada y comprobada parcialmente** | `.env` local ignorado por Git, `deploy/render.yaml` versionado, healthcheck y CORS públicos |
 
 La cobertura se midió con **Coverage.py**, ejecutando la suite de pruebas automatizadas de Python con `unittest`. Coverage.py registra qué líneas del código de la aplicación se ejecutan mientras corren las pruebas y luego calcula el porcentaje sobre las líneas ejecutables detectadas. El alcance es `BACKEND/app`; se excluyen únicamente `app/create_merchant_admin.py` y `app/seed_demo_merchants.py`, utilidades operativas de administración/carga inicial. La medición es de líneas, no de ramas (`branch = false` en `pyproject.toml`).
 
@@ -81,7 +83,19 @@ Comprobaciones HTTPS de solo lectura realizadas el 2026-12-09:
 | `GET /api/v1/stores` con origen del frontend | HTTP 200; 301 tiendas; `Access-Control-Allow-Origin` coincide con el frontend |
 | `GET /api/v1/stores/{slug}/catalog` | HTTP 200 para una tienda pública |
 
-Esto comprueba conectividad y lectura de catálogo entre el frontend publicado y la API, pero no sustituye pruebas de escritura ni demuestra todos los recorridos de negocio. No se crearon pedidos, no se modificaron datos ni se enviaron correos en producción. La verificación tampoco confirma la configuración de variables dentro del panel de Render, las migraciones aplicadas ni la existencia de un ambiente staging independiente.
+Esto comprueba conectividad y lectura de catálogo entre el frontend publicado y la API, pero no sustituye pruebas de escritura ni demuestra todos los recorridos de negocio. No se crearon pedidos ni se enviaron correos en producción. La reconciliación de `schema_migrations` está descrita abajo. La verificación tampoco confirma los valores secretos dentro del panel de Render ni la existencia de un ambiente staging independiente.
+
+El recorrido de pedido/gestión no se ejecutó: para no crear un pedido visible en una tienda real sin sesión de propietario confirmada, se detuvo la prueba cuando el inicio de sesión del panel respondió “Correo o contraseña incorrectos”. No se intentaron más credenciales ni se creó ningún pedido. Para terminar la evidencia, usar una tienda de prueba o una tienda cuyo responsable autorice expresamente el registro y gestionar el pedido con una sesión válida. El historial de cliente por código también depende del envío de correo, actualmente limitado por SMTP.
+
+### Historial de release y conciliación de versión
+
+- La ejecución [Release por etiqueta `v1.1.0`](https://github.com/ismaelochoa35/Districarnes-v1/actions/runs/48375105574) construyó esa imagen desde el commit `3f4698434e86a8446852f5aca7dde987865d8b4c` y terminó con healthcheck y prueba de humo aprobados.
+- La ejecución [Release manual #2](https://github.com/ismaelochoa35/Districarnes-v1/actions/runs/48379807296) fue posterior: desde ese mismo commit construyó la imagen `v1.0.0`, disparó el despliegue en Render y aprobó healthcheck y smoke test **9/9**.
+- La consulta pública más reciente devuelve `version: 1.0.0` y MySQL `ok`. Por lo tanto, `v1.1.0` en el acta fechada 2026-07-15 es la versión de una publicación anterior; el último despliegue automatizado registrado y la API pública indican `1.0.0`. El acta se conserva como histórico.
+
+### Migraciones de producción
+
+El repositorio contiene 17 migraciones SQL. La [ejecución CI #15](https://github.com/ismaelochoa35/Districarnes-v1/actions/runs/48430367788) probó el servicio `migrate` contra MySQL limpio, pero eso no refleja por sí solo el estado de Aiven. La consulta inicial de solo lectura del **2026-12-09** encontró 12 registros (`000`–`009` y `011`–`012`). Se compararon los resultados de las cinco migraciones ausentes con el esquema productivo: la columna de comprobante y la de horarios tienen las definiciones esperadas; no hay tiendas activas sin horarios ni indicadores que `014` cambiaría; la tabla de códigos y el índice de `015` coinciden con la definición esperada; el ENUM de `pedidos.estado` ya coincide con `016` y no hay pedidos. Con esas comprobaciones, se añadieron a `schema_migrations` las entradas `010_soporte_pago_pedido.sql`, `013_horarios_aproximados.sql`, `014_horarios_permanentes.sql`, `015_historial_y_correos_cliente.sql` y `016_eliminar_estado_listo.sql`. La verificación posterior devolvió 17 filas; Aiven asignó `2026-12-10 03:49:18` a las cinco entradas nuevas. Esas filas documentan una **reconciliación de bitácora**, no una afirmación de que los cinco archivos SQL se ejecutaran en esa fecha. No se ejecutó DDL ni se modificaron datos de negocio. El workflow Release ahora define un job de migración previo al deploy; requiere configurar y probar los secretos y protección del environment `produccion`.
 
 ## 6. Pruebas funcionales cubiertas por el conjunto local
 
@@ -100,9 +114,11 @@ Esto comprueba conectividad y lectura de catálogo entre el frontend publicado y
 
 | Prioridad | Hallazgo | Estado | Acción |
 |---|---|---|---|
-| Alta | El healthcheck actual indica `1.0.0`, mientras el acta histórica registra la etiqueta `v1.1.0` | Pendiente | Confirmar en Render el commit/etiqueta activa y alinear la identificación de versión |
-| Alta | La salud pública está confirmada, pero no se verificó en el panel la separación efectiva de variables por ambiente | Pendiente de evidencia | Adjuntar captura del proveedor ocultando valores sensibles |
-| Alta | No se obtuvo evidencia del estado de las migraciones en producción | Pendiente de acceso | Adjuntar historial o salida de migraciones del proveedor, sin exponer credenciales |
+| Alta | El acta histórica indica `v1.1.0`; último release registrado y API pública indican `1.0.0` | Reconciliado | Conservar el acta como registro de la publicación anterior y el release #2 como despliegue posterior |
+| Media | Separación de configuración local/Render | Demostrada por `.env` local ignorado por Git, Blueprint versionado y CORS/healthcheck; los secretos no se inspeccionaron | Mantener valores secretos fuera de Git y no anexarlos |
+| Media | La bitácora inicialmente omitía cinco versiones aunque el esquema ya tenía sus resultados verificados | Reconciliado: 17/17 entradas; cinco agregadas manualmente a la bitácora con timestamp de reconciliación | Conservar la evidencia de comparación; no interpretar el nuevo timestamp como ejecución de los SQL |
+| Alta | El job de migración ya está definido en Release, pero depende de secretos y protección del environment `produccion` | Configuración pendiente | Agregar `DB_HOST`, `DB_PORT`, `DB_USER`, `DB_PASSWORD` y `DB_NAME` como secretos del environment; configurar aprobadores; comprobar la corrida antes de una migración real |
+| Alta | No se ejecutó el recorrido de pedido y gestión en producción | Pendiente de sesión y tienda de prueba autorizadas | Completarlo con propietario autenticado; no usar una carnicería real sin autorización y no simular pagos |
 | Alta | El documento de condiciones de uso y datos personales | Aprobado por el responsable del proyecto, 2026-12-09; no es dictamen jurídico | Conservar el registro de aprobación y realizar revisión legal si se requiere para operación comercial |
 | Media | Los manuales no contienen capturas nuevas vinculadas a la aplicación activa | Pendiente | Capturar la versión actual y anexar imágenes en ambos manuales |
 | Media | Render free tier tiene registrada una limitación de SMTP saliente | Aceptada como limitación conocida por el responsable del proyecto, 2026-12-09 | Mantener la observación en la entrega; migrar a un proveedor por API si se requiere correo funcional |
@@ -117,7 +133,8 @@ Esto comprueba conectividad y lectura de catálogo entre el frontend publicado y
 - Se configuraron cobertura, Ruff, ESLint, build y pruebas como puertas del workflow de CI.
 - El workflow exige un mínimo de 80 % de cobertura backend.
 - La [ejecución remota CI #13](https://github.com/ismaelochoa35/Districarnes-v1/actions/runs/48428833599) terminó correctamente para el commit `1a00292cd851142b88db337cb41cccfa0a6e0277` (2026-12-09): aprobaron análisis estático Python y JavaScript, 94 pruebas, cobertura mínima del 80 %, build frontend y prueba de humo.
+- La [ejecución CI #15](https://github.com/ismaelochoa35/Districarnes-v1/actions/runs/48430367788) levanta el servicio `migrate` sobre MySQL limpio antes del backend; su aprobación valida la cadena en CI, no el estado de Aiven.
 
 ## 9. Conclusión
 
-Los controles locales y CI cumplen el umbral acordado: **94 pruebas aprobadas, 80.4 % de cobertura de líneas, Ruff y ESLint aprobados, build frontend y prueba de humo exitosos**. La publicación tiene disponibilidad HTTPS, conexión a MySQL y una ruta pública de lectura frontend-API verificadas en la fecha indicada. Para cerrar los ítems tratados faltan la evidencia del panel y migraciones, y la reconciliación de la versión desplegada con el acta histórica. Las condiciones de uso fueron aprobadas por el responsable, staging no se requiere para esta demostración y SMTP queda aceptado como limitación conocida.
+Los controles locales y CI cumplen el umbral acordado: **94 pruebas aprobadas, 80.4 % de cobertura de líneas, Ruff y ESLint aprobados, build frontend y prueba de humo exitosos**. El último release automatizado registrado y el healthcheck público indican `1.0.0`; `v1.1.0` queda identificado como publicación histórica. La configuración separada está respaldada por el `.env` local y el Blueprint de Render, con healthcheck/CORS públicos. En Aiven, las 17 versiones aparecen ahora en `schema_migrations`; cinco fueron reconciliadas después de verificar sus efectos existentes, sin ejecutar sus scripts ni modificar datos de negocio. El workflow Release ya define un job de migración anterior al deploy; falta configurar los secretos y protección de GitHub Environment, y verificar el job antes de la siguiente release.

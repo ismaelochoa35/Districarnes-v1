@@ -136,3 +136,15 @@
 | Entrega (equipo) | | |
 | Recibe (cliente) | | |
 | Testigo (instructor) | | |
+
+---
+
+## Anexo — Actualización posterior del despliegue (2026-12-09)
+
+Este anexo complementa el acta fechada **2026-07-15** y no modifica sus registros históricos.
+
+- La publicación por etiqueta [`v1.1.0`](https://github.com/ismaelochoa35/Districarnes-v1/actions/runs/48375105574) se construyó desde el commit `3f4698434e86a8446852f5aca7dde987865d8b4c`.
+- La ejecución posterior [Release #2](https://github.com/ismaelochoa35/Districarnes-v1/actions/runs/48379807296) volvió a construir desde el mismo commit, publicó `v1.0.0`, disparó Render y aprobó el healthcheck y la prueba de humo **9/9**.
+- La verificación pública del 2026-12-09 reportó `version: 1.0.0` y MySQL `ok`. Por tanto, `v1.1.0` en el cuerpo original describe una publicación anterior; el último despliegue automatizado registrado fue `v1.0.0`.
+- La [ejecución CI #15](https://github.com/ismaelochoa35/Districarnes-v1/actions/runs/48430367788) aprobó el servicio de migraciones contra una base MySQL limpia de pruebas. En la consulta de Aiven del **2026-12-09**, la bitácora inicial tenía 12 de las 17 versiones (`000`–`009` y `011`–`012`). Se verificó que el esquema productivo ya coincidía con los resultados de las cinco faltantes y que sus operaciones de datos no afectarían filas. Se añadieron manualmente a `schema_migrations` `010_soporte_pago_pedido.sql` y `013`–`016`; la consulta posterior devolvió las 17 versiones. Aiven asignó `2026-12-10 03:49:18` a esas cinco entradas. Esas fechas registran una reconciliación de bitácora, no la ejecución original de los cinco SQL. No se ejecutó DDL ni se modificaron datos de negocio. El flujo de Render aún requiere un proceso explícito para las migraciones de futuras versiones.
+- La separación de configuración se demuestra mediante `BACKEND/.env` para desarrollo local y `deploy/render.yaml` para Render. Los valores secretos del proveedor no se consultaron ni se incluyen en este anexo.

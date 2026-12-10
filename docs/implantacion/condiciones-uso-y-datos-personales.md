@@ -4,9 +4,9 @@
 **Versión:** 1.0
 **Fecha:** 2026-12-09
 
-**Estado:** Borrador pendiente de revisión por el responsable legal o administrativo.
+**Estado:** Revisado y aprobado por el responsable del proyecto para esta entrega. No constituye dictamen jurídico.
 
-Este documento establece las reglas mínimas aplicables al tratamiento de datos en el sistema. Debe ser revisado por el responsable legal o administrativo antes de una operación real.
+Este documento establece las reglas mínimas aplicables al tratamiento de datos en el sistema. La aprobación registrada corresponde a una revisión operativa del responsable del proyecto; cualquier operación comercial debe validar además las obligaciones legales y administrativas que le apliquen.
 
 ## 1. Finalidad
 
