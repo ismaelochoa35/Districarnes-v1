@@ -42,6 +42,8 @@ No es necesario crear una cuenta para consultar carnicerías ni para realizar un
 
 > El pedido realizado desde el sitio es una solicitud registrada en el sistema. La carnicería debe confirmarlo y coordinar con el cliente el pago y la entrega o recogida.
 
+Las capturas de esta guía se tomaron en la instancia local de demostración (`http://localhost:5173/`) con datos de prueba. Esta dirección solo funciona en el equipo donde se ejecuta el proyecto; no es una URL pública ni corresponde a Render.
+
 ## 2. Cómo acceder al sistema
 
 ### 2.1 Requisitos
@@ -57,10 +59,23 @@ No se requiere instalar una aplicación móvil.
 
 ### 2.2 Ingresar a la plataforma
 
-1. Abra la dirección pública proporcionada por el equipo.
-2. La pantalla inicial mostrará el acceso principal a las carnicerías.
-3. Seleccione **Buscar carnicerías** para abrir el directorio.
-4. Si es propietario, seleccione **¿Eres carnicero?** o el acceso de ingreso que aparece en el encabezado de la página.
+1. Abra `http://localhost:5173/` en el navegador. Los servicios locales del proyecto deben estar iniciados.
+
+   ![Pantalla de inicio local de Districarnes](./imagenes-usuario/01-inicio.png)
+
+   *Imagen 1. Inicio del sistema en localhost.*
+
+2. La pantalla inicial muestra el acceso principal a las carnicerías. Seleccione **Buscar carnicerías** y escriba el nombre de una tienda en el campo de búsqueda.
+
+   ![Directorio local con una carnicería encontrada](./imagenes-usuario/02-directorio-local.png)
+
+   *Imagen 2. Resultado de búsqueda en el directorio local.*
+
+3. Si es propietario, seleccione **Ingresar** para abrir el acceso al panel.
+
+   ![Formulario local de acceso para propietarios](./imagenes-usuario/10-acceso-propietario.png)
+
+   *Imagen 3. Acceso de propietario; no se muestran credenciales.*
 
 Los datos de formularios que no son contraseñas ni códigos pueden conservarse temporalmente en la pestaña actual del navegador. Al cerrarla o limpiarla, el navegador puede eliminar esa recuperación.
 
@@ -79,11 +94,11 @@ Desde el encabezado también puede cambiar entre el inicio y el directorio. En l
 
 ## 4. Buscar y explorar carnicerías
 
-1. Desde la pantalla inicial, seleccione **Buscar carnicerías**.
-2. La página muestra el título **Encuentra una carnicería** y el listado público.
-3. En el campo **Carnicería, barrio, producto o corte**, escriba palabras relacionadas con la búsqueda.
-4. El sistema busca mientras escribe y puede encontrar coincidencias por nombre de carnicería, barrio, producto o corte.
-5. La cantidad de resultados aparece sobre el listado.
+En el directorio, escriba en **Carnicería, barrio, producto o corte**. Los resultados se actualizan mientras escribe y pueden coincidir con el nombre de una carnicería, barrio, producto o corte. La cantidad de coincidencias aparece sobre el listado.
+
+![Búsqueda local de Districarnes IMO en la lista de carnicerías](./imagenes-usuario/02-directorio-local.png)
+
+*Imagen 4. La búsqueda local muestra la tienda coincidente y sus acciones.*
 
 ### 4.1 Ordenar resultados
 
@@ -129,6 +144,12 @@ Cada tarjeta de carnicería puede incluir dos botones:
 - **Ver horarios:** abre una ventana con la atención semanal.
 - **Ver catálogo:** abre el catálogo de la tienda.
 
+1. Seleccione **Ver horarios** en la tarjeta de la carnicería.
+
+   ![Ventana local con los horarios semanales de una tienda](./imagenes-usuario/03-horarios.png)
+
+   *Imagen 5. Horarios publicados para la tienda de demostración.*
+
 En la ventana de horarios se muestra cada día con:
 
 - Hora de apertura.
@@ -141,9 +162,12 @@ Para cerrar la ventana, use **Cerrar** o presione **Escape** en el teclado.
 ## 6. Abrir el catálogo de una carnicería
 
 1. Seleccione **Ver catálogo** en la tarjeta deseada.
-2. La página muestra el nombre de la tienda, eslogan, descripción e imágenes públicas configuradas.
-3. Arriba puede aparecer el horario de atención.
-4. Debajo se muestran las categorías y los productos publicados.
+
+   ![Catálogo local de Districarnes IMO con sus categorías y productos](./imagenes-usuario/04-catalogo-local.png)
+
+   *Imagen 6. Catálogo de la tienda en el entorno local.*
+
+En el catálogo se muestra el nombre de la tienda, su descripción, las categorías y los productos publicados. También puede aparecer el horario de atención.
 
 ### 6.1 Buscar dentro del menú
 
@@ -175,11 +199,17 @@ El precio mostrado es el precio registrado por la carnicería. El peso o la cant
 
 ## 7. Agregar productos al pedido
 
-1. En el catálogo localice el producto deseado.
-2. Use el botón **+** para agregar una unidad.
-3. Puede volver a usar **+** para aumentar la cantidad.
-4. Use **−** para disminuirla.
-5. Use **Quitar** para eliminar completamente el producto del pedido.
+1. Use **Buscar un corte** o seleccione una categoría para localizar el producto.
+
+   ![Catálogo local filtrado para encontrar un producto](./imagenes-usuario/05-buscar-producto.png)
+
+   *Imagen 7. Búsqueda de un producto dentro del catálogo.*
+
+2. Seleccione **Agregar al pedido**. En **Mi pedido**, use **+** o **−** para ajustar la cantidad, o **Quitar** para eliminar el producto.
+
+   ![Panel Mi pedido con un producto agregado](./imagenes-usuario/06-mi-pedido.png)
+
+   *Imagen 8. Revisión de producto, cantidad y subtotal estimado.*
 
 Para unidades expresadas en:
 
@@ -189,15 +219,7 @@ Para unidades expresadas en:
 
 ### 7.1 Abrir Mi pedido
 
-Seleccione **Mi pedido** en el encabezado o el carrito flotante cuando esté disponible.
-
-La ventana muestra:
-
-- Los productos seleccionados.
-- La cantidad y unidad.
-- El subtotal estimado de cada producto.
-- El total estimado.
-- Los campos para datos del cliente.
+Abra **Mi pedido** desde el encabezado o el carrito flotante cuando esté disponible. La ventana muestra los productos seleccionados, las cantidades, los subtotales y el total estimado.
 
 Si elimina todos los productos, el pedido queda vacío y no podrá enviarse hasta agregar al menos un producto.
 
@@ -205,21 +227,23 @@ Si elimina todos los productos, el pedido queda vacío y no podrá enviarse hast
 
 ### 8.1 Completar los datos
 
-Cuando haya productos en el carrito, complete:
+1. Revise el total y complete el nombre, un correo válido y, si lo necesita, una nota para la carnicería.
 
-- **Nombre:** mínimo dos caracteres.
-- **Correo electrónico:** correo válido donde desea recibir información y recuperar el historial.
-- **Nota para la carnicería (opcional):** máximo 500 caracteres.
+   ![Formulario local con datos de demostración para un pedido](./imagenes-usuario/07-datos-del-pedido.png)
+
+   *Imagen 9. Datos de ejemplo antes de enviar el pedido; no usar información personal en capturas.*
+
+El nombre debe tener al menos dos caracteres. La nota es opcional y admite hasta 500 caracteres.
 
 Las notas pueden indicar preferencias prácticas, como el corte aproximado o una indicación sobre el pedido. No escriba contraseñas ni datos sensibles innecesarios.
 
 ### 8.2 Enviar el pedido
 
-1. Revise las cantidades y el total estimado.
-2. Seleccione **Enviar pedido y obtener turno**.
-3. Espere a que el sistema registre la solicitud.
-4. Guarde el código o enlace de seguimiento que se muestre.
-5. El sistema asignará un número de turno y la fecha correspondiente.
+1. Seleccione **Enviar pedido y obtener turno**, espere la confirmación y guarde el turno y el enlace o código de seguimiento.
+
+   ![Seguimiento de un pedido de demostración en localhost](./imagenes-usuario/08-seguimiento-pedido.png)
+
+   *Imagen 10. Seguimiento de un pedido sintético creado en la base local; no es una compra de producción.*
 
 El total final puede variar según el peso real al preparar el pedido. No hay cobro o procesamiento de pagos en línea dentro de esta plataforma.
 
@@ -259,10 +283,11 @@ Los métodos registrados pueden ser efectivo, tarjeta o transferencia.
 
 ## 10. Seguir el estado de un pedido
 
-El seguimiento puede abrirse de dos maneras:
+1. Abra el enlace de seguimiento guardado después de realizar el pedido, o seleccione el pedido desde **Mi pedido** o **Historial**.
 
-- Desde el enlace recibido después del pedido.
-- Desde **Mi pedido** o **Historial**, usando los pedidos guardados en el navegador.
+   ![Detalle local de pedido con turno y estado](./imagenes-usuario/08-seguimiento-pedido.png)
+
+   *Imagen 11. El detalle muestra el turno y el estado actual del pedido.*
 
 En el detalle puede consultar:
 
@@ -290,12 +315,11 @@ El cliente puede cancelar un pedido únicamente si cumple todas estas condicione
 
 ### Procedimiento
 
-1. Abra el detalle del pedido.
-2. Seleccione **Cancelar pedido**.
-3. Escriba el **Motivo de cancelación**.
-4. El motivo debe tener al menos cinco caracteres.
-5. Puede escribir hasta 300 caracteres.
-6. Seleccione **Confirmar cancelación**.
+1. Abra el detalle de un pedido recibido o confirmado que aún no esté pagado, seleccione **Cancelar pedido**, escriba un motivo de al menos cinco caracteres y confirme.
+
+   ![Formulario para cancelar un pedido de demostración local](./imagenes-usuario/09-cancelar-pedido.png)
+
+   *Imagen 12. Formulario de cancelación antes de confirmar; el motivo es de prueba.*
 
 La cancelación no puede completarse si:
 
@@ -387,12 +411,13 @@ Desde la página principal:
 
 ### 14.2 Iniciar sesión
 
-Ingrese:
+1. Ingrese el correo y la contraseña de la cuenta autorizada de la carnicería y seleccione **Ingresar**.
 
-- Correo electrónico.
-- Contraseña.
+   ![Inicio de sesión local del portal de carnicería](./imagenes-usuario/10-acceso-propietario.png)
 
-Después seleccione **Ingresar**. Si la cuenta requiere cambio de contraseña, el sistema abrirá automáticamente la página correspondiente.
+   *Imagen 13. Formulario de ingreso del propietario. No comparta ni incluya contraseñas en el manual.*
+
+Si la cuenta requiere cambio de contraseña, el sistema abrirá automáticamente la página correspondiente.
 
 ### 14.3 Crear una cuenta
 
