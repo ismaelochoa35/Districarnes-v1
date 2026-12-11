@@ -367,6 +367,11 @@ La recuperación permite asociar pedidos a un correo y consultar el historial de
 3. Si tiene pedidos antiguos realizados en otro navegador, complete el campo **Códigos de seguimiento antiguos**.
 4. Puede separar varios códigos con coma, punto y coma o espacios.
 5. Seleccione **Enviar código de acceso**.
+
+   ![Formulario local para recuperar el historial de pedidos](./imagenes-usuario/18-recuperar-historial.png)
+
+   *Imagen 13. Formulario de recuperación en localhost. No se envió un correo durante la captura.*
+
 6. Revise la bandeja de entrada y también la carpeta de correo no deseado.
 
 El código tiene seis dígitos. Vence después de diez minutos, permite hasta cinco intentos y puede solicitarse nuevamente después de un minuto.
@@ -387,6 +392,11 @@ Puede ingresar hasta 50 códigos. Si alguno no corresponde a un pedido válido o
 
 1. Escriba el código de seis dígitos recibido.
 2. Seleccione **Verificar código y recuperar**.
+
+   ![Campo local para verificar el código del historial](./imagenes-usuario/24-verificar-historial.png)
+
+   *Imagen 14. Vista ilustrativa del formulario de verificación; la solicitud fue interceptada localmente y no se envió ni validó un código.*
+
 3. Si el código es correcto, el sistema vincula los pedidos disponibles al correo.
 4. Los pedidos recuperados aparecerán dentro del historial.
 
@@ -399,15 +409,21 @@ Si el código no llegó:
 
 Por privacidad, el sistema puede mostrar una respuesta general aunque el correo no tenga pedidos asociados. Esto evita confirmar qué correos están registrados.
 
+Las capturas de formularios de códigos muestran la interfaz local. No se enviaron correos externos ni se validaron códigos durante su elaboración.
+
 ## 14. Registrar o ingresar como propietario
 
 ### 14.1 Abrir el portal
 
-Desde la página principal:
+Desde la página principal, baje a la sección **Tu tienda, más cerca de tus clientes**:
 
-1. Seleccione **¿Eres carnicero?**.
+1. Ubique las opciones del portal de carnicería.
 2. Para entrar a una cuenta existente, seleccione **Ingresar**.
 3. Para crear una tienda, seleccione **Crear cuenta**.
+
+   ![Opciones locales para ingresar o crear una cuenta de carnicería](./imagenes-usuario/11-portal-propietarios.png)
+
+   *Imagen 15. Acciones del portal de carnicería en la página principal local.*
 
 ### 14.2 Iniciar sesión
 
@@ -415,22 +431,27 @@ Desde la página principal:
 
    ![Inicio de sesión local del portal de carnicería](./imagenes-usuario/10-acceso-propietario.png)
 
-   *Imagen 13. Formulario de ingreso del propietario. No comparta ni incluya contraseñas en el manual.*
+   *Imagen 16. Formulario de ingreso del propietario. No comparta ni incluya contraseñas en el manual.*
 
 Si la cuenta requiere cambio de contraseña, el sistema abrirá automáticamente la página correspondiente.
 
 ### 14.3 Crear una cuenta
 
 1. Seleccione **Crear cuenta**.
+
+   ![Formulario local de registro de una carnicería](./imagenes-usuario/19-crear-cuenta.png)
+
+   *Imagen 17. Formulario de registro. La captura no incluye contraseñas ni datos reales.*
+
 2. Lea los **Términos y condiciones** y la **Política de privacidad** si desea consultarlos.
 3. Complete el nombre comercial.
 4. Escriba el nombre del propietario o responsable.
 5. Indique la dirección, localidad, ciudad y departamento.
-6. Permita la ubicación actual del local o revise las coordenadas manualmente.
+6. Seleccione **Usar mi ubicación actual** y compruebe la dirección, localidad, ciudad y departamento detectados.
 7. Cree una contraseña de al menos doce caracteres.
 8. Repita la contraseña.
 9. Active la aceptación de términos y privacidad.
-10. Seleccione continuar.
+10. Seleccione **Crear cuenta** para continuar.
 
 El sistema valida que:
 
@@ -443,10 +464,20 @@ El sistema valida que:
 ### 14.4 Verificar el correo
 
 1. Escriba el correo donde quiere recibir el código.
-2. Seleccione continuar.
+2. Seleccione **Enviar código de verificación**.
+
+   ![Formulario local para indicar el correo de verificación](./imagenes-usuario/20-verificar-correo.png)
+
+   *Imagen 18. Formulario de correo con una dirección ficticia; no se solicitó el envío del código.*
+
 3. Revise el correo recibido.
 4. Escriba el código de seis dígitos.
-5. Seleccione verificar.
+
+   ![Campo local para ingresar el código de verificación de la cuenta](./imagenes-usuario/25-codigo-verificacion-cuenta.png)
+
+   *Imagen 19. Vista ilustrativa del campo de verificación; la solicitud fue interceptada localmente y no se envió ni validó un código.*
+
+5. Seleccione **Verificar y activar tienda**.
 6. Después de la confirmación, ingrese con correo y contraseña.
 
 Si el código no llegó, use **Reenviar código** y espere el tiempo indicado por el sistema.
@@ -487,6 +518,10 @@ Las tarjetas se dividen en:
 
 Cada grupo muestra diez pedidos por página. Use los botones **Anterior** y **Siguiente** para cambiar de página.
 
+![Panel local con el resumen, filtros y un pedido de demostración](./imagenes-usuario/11-panel-pedidos.png)
+
+*Imagen 20. Panel de pedidos con información ficticia de una tienda local de demostración.*
+
 ### 15.2 Revisar el detalle
 
 Seleccione **Ver detalles** dentro de una tarjeta para consultar:
@@ -501,6 +536,10 @@ Seleccione **Ver detalles** dentro de una tarjeta para consultar:
 
 Puede seleccionar **Actualizar** para cargar nuevamente los pedidos del día.
 
+![Detalle local de un pedido de demostración](./imagenes-usuario/12-detalle-pedido.png)
+
+*Imagen 21. Detalle del pedido con productos, nota, pago pendiente y acciones disponibles.*
+
 ### 15.3 Cambiar el estado
 
 La secuencia disponible es:
@@ -512,6 +551,7 @@ La secuencia disponible es:
 Al avanzar el estado, el sistema puede enviar una notificación al correo del cliente. Si el correo falla, la operación del pedido se conserva y el panel muestra una advertencia.
 
 El propietario puede cancelar pedidos recibidos o confirmados si todavía no están pagados. Debe seguirse el estado mostrado por el sistema.
+Las acciones **Confirmar pedido** y **Cancelar** se muestran en la imagen 21.
 
 ### 15.4 Registrar un pago
 
@@ -528,6 +568,7 @@ Los formatos permitidos son JPG, PNG y WebP. El tamaño máximo es 5 MB.
 Si el pedido ya está pagado, puede reemplazar o adjuntar el soporte mediante **Reemplazar soporte de pago** y luego **Guardar soporte**.
 
 El sistema no procesa pagos en línea. Registrar el pago significa que la carnicería confirma que el cobro fue recibido por el medio seleccionado.
+El selector de método, el campo para adjuntar soporte y el botón de registro se muestran en la imagen 21. La captura no registra ningún pago.
 
 ### 15.5 Inventario
 
@@ -560,6 +601,10 @@ Los pedidos recibidos todavía no tienen descuento definitivo hasta que la tiend
 3. Active o desactive **Producto visible en el catálogo**.
 4. Seleccione **Agregar al catálogo**.
 
+![Pestaña local de catálogo con el formulario para agregar productos](./imagenes-usuario/13-catalogo-propietario.png)
+
+*Imagen 22. Formulario de catálogo y filtros con un producto ficticio.*
+
 Las unidades disponibles son kilogramo, libra y unidad.
 
 ### 16.2 Editar un producto
@@ -567,6 +612,11 @@ Las unidades disponibles son kilogramo, libra y unidad.
 1. Busque el producto en la lista.
 2. Seleccione **Editar**.
 3. Modifique los datos necesarios.
+
+   ![Formulario local de edición de un producto de demostración](./imagenes-usuario/14-editar-producto.png)
+
+   *Imagen 23. Datos de un producto ficticio cargados para editar; no se guardaron cambios.*
+
 4. Seleccione **Guardar cambios**.
 5. Seleccione **Cancelar edición** si desea descartar los cambios.
 
@@ -579,12 +629,15 @@ Puede buscar por:
 - Categoría.
 
 También puede filtrar por tipo de carne y por visibilidad: todos, publicados o ocultos.
+Los controles de búsqueda y filtro aparecen en la imagen 22.
 
 ### 16.4 Ocultar un producto
 
 1. Seleccione **Editar**.
 2. Desactive **Producto visible en el catálogo**.
 3. Guarde.
+
+El control de visibilidad se muestra en la imagen 23; durante la captura no se guardaron cambios.
 
 El producto no aparecerá al público, pero puede volver a activarlo y editarlo desde el panel.
 
@@ -606,6 +659,10 @@ En la pestaña **Perfil**, puede configurar:
 
 La vista previa muestra cómo puede verse el encabezado del catálogo.
 
+![Pestaña local de perfil con la vista previa y los campos públicos de la tienda](./imagenes-usuario/16-perfil-tienda.png)
+
+*Imagen 24. Perfil ficticio de la tienda de demostración y vista previa del catálogo.*
+
 ### 17.2 Cambiar imágenes
 
 Para la foto de perfil o el banner:
@@ -614,6 +671,8 @@ Para la foto de perfil o el banner:
 2. Elija un archivo JPG, PNG o WebP.
 3. Compruebe que el tamaño no exceda 5 MB.
 4. Seleccione **Guardar cambios**.
+
+Los controles de carga de foto y banner, junto con sus límites, aparecen en la imagen 24.
 
 ### 17.3 Ubicación
 
@@ -629,25 +688,33 @@ Para actualizarla con el teléfono o computador:
 2. Seleccione **Usar ubicación actual del local** o **Actualizar ubicación desde el local**.
 3. Espere la confirmación.
 
+![Pestaña local de ubicación con coordenadas ficticias de demostración](./imagenes-usuario/15-ubicacion-tienda.png)
+
+*Imagen 25. Dirección y coordenadas aproximadas de prueba en Bogotá; no corresponden a una ubicación personal.*
+
 La tienda puede aparecer en el mapa público cuando tenga coordenadas válidas.
 
 ## 18. Configurar horarios
 
 En la pestaña **Horarios** puede establecer:
 
-- Si los horarios son aproximados.
 - Si atiende cada día.
 - Hora de apertura.
 - Hora de cierre.
 - Horario cerrado.
+
+La pestaña actual no incluye una opción independiente para marcar los horarios como aproximados.
 
 Procedimiento:
 
 1. Seleccione cada día.
 2. Marque **Cerrado** si no atiende ese día.
 3. Si atiende, configure apertura y cierre.
-4. Active **Horarios aproximados** si corresponde.
-5. Seleccione **Guardar horarios**.
+4. Seleccione **Guardar horarios**.
+
+![Pestaña local con los horarios semanales de la tienda de demostración](./imagenes-usuario/17-horarios-atencion.png)
+
+*Imagen 26. Horarios ficticios de la tienda local; la captura no guarda cambios.*
 
 El sistema conserva los cambios temporales en la pestaña actual hasta que sean guardados. Al salir sin guardar, los cambios pueden perderse si se recarga o cambia la sesión.
 
@@ -658,18 +725,32 @@ El sistema conserva los cambios temporales en la pestaña actual hasta que sean 
 1. Abra el portal de propietario.
 2. Seleccione **¿Olvidaste tu contraseña?**.
 3. Escriba el correo asociado a la cuenta.
-4. Seleccione enviar.
+4. Seleccione **Enviar código de recuperación**.
+
+   ![Formulario local para solicitar la recuperación de contraseña](./imagenes-usuario/22-recuperar-contrasena.png)
+
+   *Imagen 27. Formulario con un correo ficticio; no se solicitó un correo de recuperación.*
+
 5. Si el correo existe, recibirá un código de seis dígitos.
 6. Escriba el código.
+
+   ![Formulario local de recuperación con el campo para código y contraseña nueva](./imagenes-usuario/23-codigo-recuperacion.png)
+
+   *Imagen 28. Vista ilustrativa del formulario posterior a la solicitud; no se envió ni validó un código.*
+
 7. Cree una nueva contraseña de al menos doce caracteres.
 8. Confirme la contraseña.
-9. Seleccione cambiar contraseña.
+9. Seleccione **Restablecer contraseña**.
 
 Por privacidad, la respuesta puede ser genérica aunque el correo no esté registrado.
 
 ### 19.2 Cambio obligatorio
 
 Si el sistema indica que la contraseña debe cambiarse, complete la página **Cambiar contraseña** antes de regresar al panel.
+
+![Página local de cambio obligatorio de contraseña](./imagenes-usuario/21-cambio-obligatorio-clave.png)
+
+*Imagen 29. Formulario para sustituir una contraseña temporal; no se cambió la contraseña de demostración.*
 
 No reutilice contraseñas conocidas ni las publique en capturas o documentos.
 
